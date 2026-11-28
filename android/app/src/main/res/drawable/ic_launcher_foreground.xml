@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EventPulse Launcher Foreground — v2
+  Design: Lightning bolt (⚡ deadline urgency) centred on a glowing pulse ring
+  Safe zone: 72dp centred in 108dp canvas (adaptive icon spec)
+  All paths fit inside the 72dp safe zone (between 18dp and 90dp on 108dp canvas)
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer soft glow ring (translucent sky blue) -->
+    <path
+        android:fillColor="#2238BDF8"
+        android:pathData="M54,20
+            m-34,0
+            a34,34 0 1,0 68,0
+            a34,34 0 1,0 -68,0z" />
+
+    <!-- Main circle background — slightly smaller, solid dark navy -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M54,24
+            m-30,0
+            a30,30 0 1,0 60,0
+            a30,30 0 1,0 -60,0z" />
+
+    <!-- Pulse arc — top-right quadrant (cyan, stroke effect via filled arc ring) -->
+    <!-- Arc sweep: top-right 90° of a 26r circle, 3dp thick -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="
+            M54,28
+            A26,26 0 0,1 80,54
+            L76,54
+            A22,22 0 0,0 54,32
+            Z" />
+
+    <!-- Pulse arc — bottom-left 90° (violet/indigo complement) -->
+    <path
+        android:fillColor="#818CF8"
+        android:pathData="
+            M54,80
+            A26,26 0 0,1 28,54
+            L32,54
+            A22,22 0 0,0 54,76
+            Z" />
+
+    <!-- Lightning bolt — centred, white with cyan tint
+         Drawn as a single polygon path:
+         Top spike → middle break → bottom spike
+         Safe zone centre ~54,54; bolt spans y=36..72 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="
+            M60,36
+            L46,55
+            L54,55
+            L48,72
+            L62,53
+            L54,53
+            Z" />
+
+    <!-- Tiny dot at bottom of bolt (period / deadline indicator) -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M54,74 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0z" />
+
+</vector>

@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">EventPulse</string>
+    <string name="notification_listener_service_label">Event Notification Listener</string>
+    <string name="channel_deadline_alarms">Deadline Alarms</string>
+    <string name="channel_deadline_updates">Deadline Updates</string>
+</resources>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="#334155" stroke-width="2"/>
+  <circle cx="64" cy="64" r="42" fill="#38BDF8" fill-opacity="0.08"/>
+  <!-- Bell silhouette from ic_launcher_foreground -->
+  <path d="M64 26c-14.36 0-26 11.64-26 26v18.2l-5.2 5.2V78h62.4v-2.6l-5.2-5.2V52c0-14.36-11.64-26-26-26zm-7.8 54.6h15.6c0 4.3-3.5 7.8-7.8 7.8s-7.8-3.5-7.8-7.8z" fill="url(#accent)"/>
+  <!-- Lightning pulse emblem -->
+  <path d="M67 42l-10 15h8l-4 13 12-16h-8l2-12z" fill="#0F172A"/>
+  <!-- Active status dot -->
+  <circle cx="96" cy="32" r="9" fill="#10B981" stroke="#0F172A" stroke-width="3"/>
+</svg>

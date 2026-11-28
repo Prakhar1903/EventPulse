@@ -1,0 +1,45 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "EventPulse: Start Backend + Emulator",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/launch-eventpulse.sh",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "focus": false,
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "EventPulse: Stop Backend + Emulator",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/launch-eventpulse.sh --stop",
+      "problemMatcher": [],
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "focus": false,
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "EventPulse: Status",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/launch-eventpulse.sh --status",
+      "problemMatcher": [],
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "focus": false,
+        "panel": "shared"
+      }
+    }
+  ]
+}

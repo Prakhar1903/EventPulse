@@ -1,0 +1,12 @@
+<resources>
+    <!-- Base Theme -->
+    <style name="Theme.EventPulse" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Full-screen Alarm Theme -->
+    <style name="Theme.EventPulse.AlarmActivity" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0F172A</item>
+    </style>
+</resources>

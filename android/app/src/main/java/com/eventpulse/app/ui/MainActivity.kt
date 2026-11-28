@@ -1,0 +1,285 @@
+package com.eventpulse.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.eventpulse.app.alarm.AlarmScheduler
+import com.eventpulse.app.ui.capture.CaptureScreen
+import com.eventpulse.app.ui.capture.CaptureViewModel
+import com.eventpulse.app.ui.discover.DiscoverScreen
+import com.eventpulse.app.ui.discover.DiscoverViewModel
+import com.eventpulse.app.ui.schedule.ScheduleScreen
+import com.eventpulse.app.ui.schedule.ScheduleViewModel
+import com.eventpulse.app.ui.settings.SettingsScreen
+import com.eventpulse.app.ui.settings.SettingsViewModel
+import com.eventpulse.app.ui.settings.ThemeMode
+import com.eventpulse.app.ui.theme.EventPulseTheme
+import dagger.hilt.android.AndroidEntryPoint
+
+enum class NavigationTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    SCHEDULE("Schedule", Icons.Filled.CalendarToday, Icons.Outlined.CalendarToday),
+    CAPTURE("Capture", Icons.Filled.DocumentScanner, Icons.Outlined.DocumentScanner),
+    DISCOVER("Discover", Icons.Filled.Explore, Icons.Outlined.Explore),
+    SETTINGS("Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
+}
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+
+    private val scheduleViewModel: ScheduleViewModel by viewModels()
+    private val captureViewModel: CaptureViewModel by viewModels()
+    private val discoverViewModel: DiscoverViewModel by viewModels()
+    private val settingsViewModel: SettingsViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        AlarmScheduler.initNotificationChannels(this)
+
+        var initialTab = NavigationTab.SCHEDULE
+
+        if (intent?.action == Intent.ACTION_SEND) {
+            initialTab = NavigationTab.CAPTURE
+            if (intent.type?.startsWith("text/") == true) {
+                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
+                    captureViewModel.processSharedText(sharedText)
+                }
+            } else if (intent.type?.startsWith("image/") == true) {
+                (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { imageUri ->
+                    captureViewModel.processImageUri(this, imageUri)
+                }
+            }
+        }
+
+        setContent {
+            val themeMode by settingsViewModel.themeMode.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                )
+                onDispose {}
+            }
+
+            EventPulseTheme(darkTheme = darkTheme) {
+                MainContent(
+                    initialTab = initialTab,
+                    scheduleViewModel = scheduleViewModel,
+                    captureViewModel = captureViewModel,
+                    discoverViewModel = discoverViewModel,
+                    settingsViewModel = settingsViewModel
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_SEND) {
+            if (intent.type?.startsWith("text/") == true) {
+                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
+                    captureViewModel.processSharedText(sharedText)
+                }
+            } else if (intent.type?.startsWith("image/") == true) {
+                (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { imageUri ->
+                    captureViewModel.processImageUri(this, imageUri)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MainContent(
+    initialTab: NavigationTab,
+    scheduleViewModel: ScheduleViewModel,
+    captureViewModel: CaptureViewModel,
+    discoverViewModel: DiscoverViewModel,
+    settingsViewModel: SettingsViewModel
+) {
+    var selectedTab by remember { mutableStateOf(initialTab) }
+
+    Scaffold(
+        topBar = {
+            TopBrandingBar()
+        },
+        bottomBar = {
+            Column {
+                HorizontalDivider(
+                    thickness = 0.6.dp,
+                    color = MaterialTheme.colorScheme.outline
+                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 0.dp
+                ) {
+                    NavigationTab.values().forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        NavigationBarItem(
+                            selected = isSelected,
+                            onClick = { selectedTab = tab },
+                            icon = {
+                                Icon(
+                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontSize = 11.sp
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "TabContentTransition"
+            ) { targetTab ->
+                when (targetTab) {
+                    NavigationTab.SCHEDULE -> ScheduleScreen(
+                        viewModel = scheduleViewModel,
+                        onNavigateToCapture = { selectedTab = NavigationTab.CAPTURE },
+                        onNavigateToDiscover = { selectedTab = NavigationTab.DISCOVER }
+                    )
+                    NavigationTab.CAPTURE -> CaptureScreen(viewModel = captureViewModel)
+                    NavigationTab.DISCOVER -> DiscoverScreen(viewModel = discoverViewModel)
+                    NavigationTab.SETTINGS -> SettingsScreen(viewModel = settingsViewModel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TopBrandingBar() {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding(),
+        color = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "EventPulse",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+            )
+        }
+    }
+}

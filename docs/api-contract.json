@@ -1,0 +1,370 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "EventPulse API",
+    "version": "1.0.0",
+    "description": "Backend API contract for the EventPulse Android app."
+  },
+  "servers": [
+    {
+      "url": "http://10.0.2.2:3000/api/v1",
+      "description": "Development (Android emulator → localhost)"
+    },
+    {
+      "url": "https://eventpulse-api.onrender.com/api/v1",
+      "description": "Production (Render)"
+    }
+  ],
+  "paths": {
+    "/events/extract": {
+      "post": {
+        "operationId": "extractEvent",
+        "summary": "Extract structured event data from raw text via Gemini or offline regex.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Extraction result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events/discover": {
+      "get": {
+        "operationId": "discoverEvents",
+        "summary": "Paginated, filterable list of community-sourced events.",
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "query",
+            "schema": { "type": "string" },
+            "description": "Comma-separated tag filter."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/EventCategory" },
+            "description": "Filter by event category."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "default": 1 },
+            "description": "Page number (1-indexed)."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "default": 20 },
+            "description": "Items per page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated event list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feedback": {
+      "post": {
+        "operationId": "submitFeedback",
+        "summary": "Report an AI extraction issue (\"Report AI Issue\" button).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Feedback accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "healthCheck",
+        "summary": "Server health probe.",
+        "responses": {
+          "200": {
+            "description": "Server is healthy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "ok" }
+                  },
+                  "required": ["status"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/privacy": {
+      "get": {
+        "operationId": "privacyPolicy",
+        "summary": "Privacy policy page (HTML).",
+        "responses": {
+          "200": {
+            "description": "HTML privacy policy.",
+            "content": {
+              "text/html": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "EventCategory": {
+        "type": "string",
+        "enum": [
+          "placement",
+          "hackathon",
+          "workshop",
+          "exam",
+          "assignment",
+          "contest",
+          "career_fair",
+          "other"
+        ]
+      },
+      "SourceType": {
+        "type": "string",
+        "enum": ["notification", "poster", "paste"]
+      },
+      "ExtractedVia": {
+        "type": "string",
+        "enum": ["gemini", "offline_regex"]
+      },
+      "ReportedIssue": {
+        "type": "string",
+        "enum": [
+          "wrong_deadline",
+          "wrong_company",
+          "missed_link",
+          "wrong_event_type",
+          "not_an_event",
+          "other"
+        ]
+      },
+      "ExtractRequest": {
+        "type": "object",
+        "required": ["rawText", "sourceType"],
+        "properties": {
+          "rawText": {
+            "type": "string",
+            "description": "The raw notification / OCR / pasted text to parse."
+          },
+          "sourceType": {
+            "$ref": "#/components/schemas/SourceType"
+          },
+          "currentIsoTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Client-side current time in ISO 8601 for relative-date resolution."
+          },
+          "timezone": {
+            "type": "string",
+            "default": "Asia/Kolkata",
+            "description": "IANA timezone used to anchor relative dates."
+          }
+        }
+      },
+      "ExtractedEventData": {
+        "type": "object",
+        "properties": {
+          "isEventOrDeadline": {
+            "type": "boolean",
+            "description": "Whether the text describes an actionable event or deadline."
+          },
+          "title": {
+            "type": "string"
+          },
+          "organizer": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/EventCategory"
+          },
+          "eventStartIso": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Event start time in ISO 8601, or null if unknown."
+          },
+          "eventEndIso": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Event end time in ISO 8601, or null if unknown."
+          },
+          "registrationDeadlineIso": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Registration / submission deadline in ISO 8601."
+          },
+          "venue": {
+            "type": ["string", "null"]
+          },
+          "applyUrl": {
+            "type": ["string", "null"],
+            "format": "uri"
+          },
+          "eligibility": {
+            "type": ["string", "null"]
+          },
+          "packageInfo": {
+            "type": ["string", "null"],
+            "description": "Salary / stipend info if applicable."
+          },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Model confidence score (0–1)."
+          },
+          "extractedVia": {
+            "$ref": "#/components/schemas/ExtractedVia"
+          }
+        },
+        "required": [
+          "isEventOrDeadline",
+          "title",
+          "organizer",
+          "category",
+          "registrationDeadlineIso",
+          "tags",
+          "confidence",
+          "extractedVia"
+        ]
+      },
+      "ExtractResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean" },
+          "data": {
+            "$ref": "#/components/schemas/ExtractedEventData"
+          }
+        },
+        "required": ["success", "data"]
+      },
+      "DiscoverEvent": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "organizer": { "type": "string" },
+          "category": { "$ref": "#/components/schemas/EventCategory" },
+          "registrationDeadlineIso": { "type": "string", "format": "date-time" },
+          "eventStartIso": { "type": ["string", "null"], "format": "date-time" },
+          "venue": { "type": ["string", "null"] },
+          "applyUrl": { "type": ["string", "null"], "format": "uri" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "description": { "type": "string" },
+          "source": { "type": "string" }
+        },
+        "required": [
+          "id",
+          "title",
+          "organizer",
+          "category",
+          "registrationDeadlineIso",
+          "tags"
+        ]
+      },
+      "DiscoverResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean" },
+          "events": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DiscoverEvent" }
+          }
+        },
+        "required": ["success", "events"]
+      },
+      "FeedbackRequest": {
+        "type": "object",
+        "required": ["rawContentSnippet", "reportedIssue", "extractedData"],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "ID of the event being reported (optional if from local extraction)."
+          },
+          "rawContentSnippet": {
+            "type": "string",
+            "description": "Original text that was extracted."
+          },
+          "reportedIssue": {
+            "$ref": "#/components/schemas/ReportedIssue"
+          },
+          "extractedData": {
+            "type": "object",
+            "description": "The AI-extracted data the user is disputing."
+          },
+          "userCorrections": {
+            "type": "object",
+            "description": "Key-value corrections supplied by the user (optional)."
+          },
+          "comments": {
+            "type": "string",
+            "description": "Free-text comment from the user (optional)."
+          }
+        }
+      },
+      "FeedbackResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean" },
+          "message": { "type": "string" },
+          "feedbackId": { "type": "string" }
+        },
+        "required": ["success", "message", "feedbackId"]
+      }
+    }
+  }
+}

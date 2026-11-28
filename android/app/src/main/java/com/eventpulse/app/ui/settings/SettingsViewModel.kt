@@ -1,0 +1,376 @@
+package com.eventpulse.app.ui.settings
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.service.notification.NotificationListenerService
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.eventpulse.app.alarm.AlarmReceiver
+import com.eventpulse.app.capture.EventNotificationListener
+import com.eventpulse.app.data.local.EventEntity
+import com.eventpulse.app.data.local.MonitoredAppEntity
+import com.eventpulse.app.data.local.StudentProfile
+import com.eventpulse.app.data.local.StudentProfilePrefs
+import com.eventpulse.app.data.repository.EventRepository
+import com.eventpulse.app.util.DateTimeUtils
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.util.UUID
+import javax.inject.Inject
+
+enum class ThemeMode {
+    SYSTEM, LIGHT, DARK
+}
+
+enum class SimulatorPreset(val label: String) {
+    NEXACLOUD_DRIVE("NexaCloud Campus Drive (Cloud SE - ₹24 LPA)"),
+    PLACEMENT_DRIVE("Google Campus Drive (SE - ₹32 LPA)"),
+    HACKATHON("Hackathon (MLH Global Hack)"),
+    WORKSHOP("Tech Workshop (AWS Cloud & GenAI)"),
+    CODING_CONTEST("Coding Contest (Codeforces Div. 2)"),
+    CAREER_FAIR("Career Fair (TechCrunch 2027)")
+}
+
+data class InstalledAppInfo(
+    val packageName: String,
+    val appName: String
+)
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val repository: EventRepository
+) : ViewModel() {
+
+    private val prefs = context.getSharedPreferences("eventpulse_settings", Context.MODE_PRIVATE)
+
+    val monitoredApps: StateFlow<List<MonitoredAppEntity>> = repository.getMonitoredApps()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
+
+    private val _notificationAccessPermitted = MutableStateFlow(checkNotificationAccessPermission())
+    val notificationAccessPermitted: StateFlow<Boolean> = _notificationAccessPermitted.asStateFlow()
+
+    private val _exactAlarmPermitted = MutableStateFlow(checkExactAlarmPermission())
+    val exactAlarmPermitted: StateFlow<Boolean> = _exactAlarmPermitted.asStateFlow()
+
+    private val _fsiPermitted = MutableStateFlow(checkFsiPermission())
+    val fsiPermitted: StateFlow<Boolean> = _fsiPermitted.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(
+        try {
+            ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
+        } catch (e: Exception) {
+            ThemeMode.SYSTEM
+        }
+    )
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString("theme_mode", mode.name).apply()
+        _themeMode.value = mode
+    }
+
+    private val _stage1OffsetMinutes = MutableStateFlow(prefs.getInt("stage1_offset", 120))
+    val stage1OffsetMinutes: StateFlow<Int> = _stage1OffsetMinutes.asStateFlow()
+
+    private val _stage2OffsetMinutes = MutableStateFlow(prefs.getInt("stage2_offset", 60))
+    val stage2OffsetMinutes: StateFlow<Int> = _stage2OffsetMinutes.asStateFlow()
+
+    private val _disclosureAcknowledged = MutableStateFlow(prefs.getBoolean("disclosure_ack", false))
+    val disclosureAcknowledged: StateFlow<Boolean> = _disclosureAcknowledged.asStateFlow()
+
+    private val _studentProfile = MutableStateFlow(StudentProfilePrefs.load(context))
+    val studentProfile: StateFlow<StudentProfile> = _studentProfile.asStateFlow()
+
+    fun updateStudentProfile(
+        branch: String = _studentProfile.value.branch,
+        cgpa: Float? = _studentProfile.value.cgpa,
+        graduationYear: Int? = _studentProfile.value.graduationYear,
+        hasActiveBacklogs: Boolean = _studentProfile.value.hasActiveBacklogs
+    ) {
+        val updated = StudentProfile(
+            branch = branch,
+            cgpa = cgpa,
+            graduationYear = graduationYear,
+            hasActiveBacklogs = hasActiveBacklogs
+        )
+        StudentProfilePrefs.save(context, updated)
+        _studentProfile.value = updated
+    }
+
+    fun acknowledgeDisclosure() {
+        prefs.edit().putBoolean("disclosure_ack", true).apply()
+        _disclosureAcknowledged.value = true
+    }
+
+    fun setStage1Offset(minutes: Int) {
+        prefs.edit().putInt("stage1_offset", minutes).apply()
+        _stage1OffsetMinutes.value = minutes
+    }
+
+    fun setStage2Offset(minutes: Int) {
+        prefs.edit().putInt("stage2_offset", minutes).apply()
+        _stage2OffsetMinutes.value = minutes
+    }
+
+    fun refreshPermissions() {
+        val notifGranted = checkNotificationAccessPermission()
+        _notificationAccessPermitted.value = notifGranted
+        _exactAlarmPermitted.value = checkExactAlarmPermission()
+        _fsiPermitted.value = checkFsiPermission()
+
+        if (notifGranted) {
+            try {
+                NotificationListenerService.requestRebind(
+                    ComponentName(context, EventNotificationListener::class.java)
+                )
+            } catch (_: Exception) {
+                // Best-effort service rebind
+            }
+        }
+    }
+
+    fun loadInstalledApps() {
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                val pm = context.packageManager
+                val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                }
+                pm.queryIntentActivities(launcherIntent, 0)
+                    .mapNotNull { resolveInfo ->
+                        val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
+                        val pkg = activityInfo.packageName ?: return@mapNotNull null
+                        if (pkg == context.packageName) return@mapNotNull null
+                        val label = resolveInfo.loadLabel(pm)?.toString()?.trim().orEmpty()
+                        InstalledAppInfo(
+                            packageName = pkg,
+                            appName = label.ifEmpty { pkg }
+                        )
+                    }
+                    .distinctBy { it.packageName }
+                    .sortedBy { it.appName.lowercase() }
+            }
+            _installedApps.value = apps
+        }
+    }
+
+    private fun checkNotificationAccessPermission(): Boolean {
+        return NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+    }
+
+    private fun checkExactAlarmPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    private fun checkFsiPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.canUseFullScreenIntent()
+        } else {
+            true
+        }
+    }
+
+    fun toggleAppMonitored(app: MonitoredAppEntity) {
+        viewModelScope.launch {
+            repository.setAppMonitored(app.packageName, app.appName, !app.isEnabled)
+        }
+    }
+
+    fun addCustomMonitoredPackage(packageName: String, label: String) {
+        val cleanedPkg = packageName.trim()
+        if (cleanedPkg.isEmpty()) return
+        viewModelScope.launch {
+            repository.setAppMonitored(cleanedPkg, label.trim().ifEmpty { cleanedPkg }, true)
+        }
+    }
+
+    fun removeMonitoredApp(packageName: String) {
+        viewModelScope.launch {
+            repository.removeMonitoredApp(packageName)
+        }
+    }
+
+    fun simulateSampleEvent(preset: SimulatorPreset, triggerAlarmNow: Boolean = true) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val sampleDeadline = now + (2 * 60 * 60 * 1000L)
+            val deadlineIso = Instant.ofEpochMilli(sampleDeadline).toString()
+
+            val sampleEvent = when (preset) {
+                SimulatorPreset.NEXACLOUD_DRIVE -> EventEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = "NexaCloud Campus Drive 2026",
+                    organizer = "NexaCloud Technologies",
+                    eventType = "placement",
+                    deadlineTimestamp = sampleDeadline,
+                    deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(sampleDeadline),
+                    registrationDeadlineIso = deadlineIso,
+                    eventStartIso = Instant.ofEpochMilli(sampleDeadline + 86400000L).toString(),
+                    venue = "NexaCloud Online Assessment Portal",
+                    applyUrl = "https://careers.nexacloud.example",
+                    eligibility = "B.Tech CSE/IT/ECE 2026 • 7.5+ CGPA • Zero Backlogs",
+                    packageInfo = "₹24 LPA CTC (Base + Stocks + Sign-on)",
+                    description = "Mandatory online technical assessment and aptitude cutoff.",
+                    rawSnippet = "Placement Drive Alert: NexaCloud campus recruitment drive registration closes today at ${DateTimeUtils.formatTime(sampleDeadline)}. CTC 24 LPA.",
+                    tags = "Placement,NexaCloud,Cloud Engineer,CTC 24 LPA",
+                    status = "scheduled",
+                    confidence = 0.99f,
+                    extractedVia = "placement_simulator"
+                )
+
+                SimulatorPreset.PLACEMENT_DRIVE -> EventEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = "Google Software Engineer Campus Drive 2026",
+                    organizer = "Google University Recruitment",
+                    eventType = "placement",
+                    deadlineTimestamp = sampleDeadline,
+                    deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(sampleDeadline),
+                    registrationDeadlineIso = deadlineIso,
+                    eventStartIso = Instant.ofEpochMilli(sampleDeadline + 86400000L).toString(),
+                    venue = "Online Assessment (HackerRank Test Portal)",
+                    applyUrl = "https://careers.google.com/jobs/results/",
+                    eligibility = "B.Tech CSE/IT/ECE 2026 • 7.5+ CGPA • Zero Backlogs",
+                    packageInfo = "₹32 LPA CTC (Base + RSUs + Sign-on)",
+                    description = "Mandatory online coding assessment and aptitude cutoff.",
+                    rawSnippet = "Placement Drive Alert: Google campus recruitment drive registration closes strictly TODAY at ${DateTimeUtils.formatTime(sampleDeadline)}. CTC 32 LPA.",
+                    tags = "Placement,Google,Software Engineer,CTC 32 LPA",
+                    status = "scheduled",
+                    confidence = 0.99f,
+                    extractedVia = "placement_simulator"
+                )
+
+                SimulatorPreset.HACKATHON -> EventEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = "MLH Global Hack Week 2026",
+                    organizer = "Major League Hacking",
+                    eventType = "hackathon",
+                    deadlineTimestamp = sampleDeadline,
+                    deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(sampleDeadline),
+                    registrationDeadlineIso = deadlineIso,
+                    eventStartIso = Instant.ofEpochMilli(sampleDeadline + 86400000L).toString(),
+                    venue = "Discord / Online",
+                    applyUrl = "https://globalhackweek.mlh.io",
+                    eligibility = "All students worldwide",
+                    packageInfo = "$5,000 Prize Pool + Swag Kits",
+                    description = "Week-long beginner-friendly hacker festival featuring daily challenges and workshops.",
+                    rawSnippet = "MLH Global Hack Week registration deadline today at ${DateTimeUtils.formatTime(sampleDeadline)}! Sign up at globalhackweek.mlh.io.",
+                    tags = "Hackathon,AI/ML,Web Dev",
+                    status = "scheduled",
+                    confidence = 0.99f,
+                    extractedVia = "simulator"
+                )
+
+                SimulatorPreset.WORKSHOP -> EventEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = "AWS Cloud & GenAI Hands-on Workshop",
+                    organizer = "Amazon Web Services Student Community",
+                    eventType = "workshop",
+                    deadlineTimestamp = sampleDeadline,
+                    deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(sampleDeadline),
+                    registrationDeadlineIso = deadlineIso,
+                    eventStartIso = Instant.ofEpochMilli(sampleDeadline + 172800000L).toString(),
+                    venue = "Online Lab via AWS Chime",
+                    applyUrl = "https://aws.amazon.com/developer/community/students",
+                    eligibility = "Undergraduate & Graduate students",
+                    packageInfo = "$100 Free AWS Cloud Credits",
+                    description = "Learn how to build and deploy generative AI apps on AWS Bedrock.",
+                    rawSnippet = "AWS Cloud & GenAI student workshop deadline today ${DateTimeUtils.formatTime(sampleDeadline)}. RSVP at aws.amazon.com/students.",
+                    tags = "Workshop,Cloud,AI/ML",
+                    status = "scheduled",
+                    confidence = 0.98f,
+                    extractedVia = "simulator"
+                )
+
+                SimulatorPreset.CODING_CONTEST -> EventEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = "Codeforces Round #980 (Div. 2)",
+                    organizer = "Codeforces",
+                    eventType = "contest",
+                    deadlineTimestamp = sampleDeadline,
+                    deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(sampleDeadline),
+                    registrationDeadlineIso = deadlineIso,
+                    eventStartIso = deadlineIso,
+                    venue = "Codeforces Online Platform",
+                    applyUrl = "https://codeforces.com/contests",
+                    eligibility = "Open to all Division 2 competitors",
+                    packageInfo = "Rating changes + Certificate",
+                    description = "2-hour rated contest with 6 algorithmic problem statements.",
+                    rawSnippet = "Reminder: Registration closes 10 minutes before Codeforces Round #980 begins tonight.",
+                    tags = "Contest,Competitive Programming,Algorithms",
+                    status = "scheduled",
+                    confidence = 0.97f,
+                    extractedVia = "simulator"
+                )
+
+                SimulatorPreset.CAREER_FAIR -> EventEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = "TechCrunch Global Student Career Fair 2027",
+                    organizer = "TechCrunch Talent Network",
+                    eventType = "career_fair",
+                    deadlineTimestamp = sampleDeadline,
+                    deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(sampleDeadline),
+                    registrationDeadlineIso = deadlineIso,
+                    eventStartIso = Instant.ofEpochMilli(sampleDeadline + 259200000L).toString(),
+                    venue = "Virtual Booths & Hopin",
+                    applyUrl = "https://techcrunch.com/events",
+                    eligibility = "Pre-final and final year CS / IT students",
+                    packageInfo = "Full-time & Summer 2027 Internships",
+                    description = "Meet recruiters and founders from top tech companies and startups.",
+                    rawSnippet = "Submit your resume for early interview slots at TechCrunch Career Fair.",
+                    tags = "Career Fair,Placement,Startup",
+                    status = "scheduled",
+                    confidence = 0.96f,
+                    extractedVia = "simulator"
+                )
+            }
+
+            repository.saveEventAndScheduleAlarms(
+                sampleEvent,
+                stage1Minutes = _stage1OffsetMinutes.value,
+                stage2Minutes = _stage2OffsetMinutes.value
+            )
+
+            if (triggerAlarmNow) {
+                val testIntent = Intent(context, AlarmReceiver::class.java).apply {
+                    putExtra("EVENT_ID", sampleEvent.id)
+                    putExtra("EVENT_TITLE", sampleEvent.title)
+                    putExtra("DEADLINE_FORMATTED", sampleEvent.deadlineFormatted)
+                    putExtra("PACKAGE_INFO", sampleEvent.packageInfo ?: "")
+                    putExtra("RAW_TEXT", sampleEvent.description ?: "")
+                    putExtra("ALARM_STAGE", 1)
+                    putExtra("STAGE_TITLE", "TEST SIMULATION ALARM")
+                    putExtra("APPLY_URL", sampleEvent.applyUrl ?: "")
+                }
+                context.sendBroadcast(testIntent)
+            }
+        }
+    }
+}
