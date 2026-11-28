@@ -75,8 +75,10 @@ class CaptureViewModel @Inject constructor(
     private fun handleScanResult(scanResult: com.eventpulse.app.capture.ScanResult) {
         val detectedQrUrl = scanResult.detectedUrls.firstOrNull()
         val text = scanResult.extractedText
-        if (text.isNotBlank()) {
-            extractAi(text = text, sourceType = "poster", qrUrl = detectedQrUrl)
+        val imageBase64 = scanResult.imageBase64
+        if (text.isNotBlank() || !imageBase64.isNullOrBlank()) {
+            val effectiveText = if (text.isNotBlank()) text else detectedQrUrl?.let { "Notice QR Code: $it" } ?: ""
+            extractAi(text = effectiveText, sourceType = "poster", qrUrl = detectedQrUrl, imageBase64 = imageBase64)
         } else if (!detectedQrUrl.isNullOrBlank()) {
             extractAi(text = "Notice QR Code: $detectedQrUrl", sourceType = "poster", qrUrl = detectedQrUrl)
         } else {
@@ -84,10 +86,20 @@ class CaptureViewModel @Inject constructor(
         }
     }
 
-    fun extractAi(text: String, sourceType: String = "paste", qrUrl: String? = null) {
+    fun extractAi(
+        text: String,
+        sourceType: String = "paste",
+        qrUrl: String? = null,
+        imageBase64: String? = null
+    ) {
         viewModelScope.launch {
             _uiState.value = CaptureUiState.ExtractingAi
-            val result = repository.extractFromText(rawText = text, sourceType = sourceType)
+            val result = repository.extractFromText(
+                rawText = text,
+                sourceType = sourceType,
+                imageBase64 = imageBase64,
+                imageMimeType = if (imageBase64 != null) "image/jpeg" else null
+            )
             if (result.isSuccess) {
                 var extracted = result.getOrThrow()
                 if (extracted.applyUrl.isNullOrBlank() && !qrUrl.isNullOrBlank()) {
@@ -101,7 +113,7 @@ class CaptureViewModel @Inject constructor(
                 val clashes = repository.checkClashes(deadlineMillis)
                 _uiState.value = CaptureUiState.Review(
                     extracted = extracted,
-                    rawSnippet = text,
+                    rawSnippet = text.ifBlank { "Poster image" },
                     clashes = clashes,
                     detectedQrUrl = qrUrl
                 )

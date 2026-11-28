@@ -191,11 +191,21 @@
       },
       "ExtractRequest": {
         "type": "object",
-        "required": ["rawText", "sourceType"],
+        "required": ["sourceType"],
         "properties": {
           "rawText": {
             "type": "string",
-            "description": "The raw notification / OCR / pasted text to parse."
+            "description": "The raw notification / OCR / pasted text to parse (optional when imageBase64 is provided)."
+          },
+          "imageBase64": {
+            "type": ["string", "null"],
+            "description": "Optional base64-encoded poster/screenshot image for Gemini Vision multimodal extraction."
+          },
+          "imageMimeType": {
+            "type": ["string", "null"],
+            "enum": ["image/jpeg", "image/png", "image/webp", null],
+            "default": "image/jpeg",
+            "description": "MIME type of the encoded image."
           },
           "sourceType": {
             "$ref": "#/components/schemas/SourceType"

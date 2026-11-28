@@ -13,7 +13,9 @@ function getAIClient() {
  * Extracts structured event data using Gemini with relative-date resolution.
  */
 export async function extractEventDetails({
-  rawText,
+  rawText = '',
+  imageBase64 = null,
+  imageMimeType = 'image/jpeg',
   sourceType = 'paste',
   currentIsoTime = new Date().toISOString(),
   timezone = 'Asia/Kolkata'
@@ -57,14 +59,27 @@ No markdown formatting, just pure JSON.`;
 
   try {
     const model = ai.getGenerativeModel({
-      model: 'gemini-1.5-flash',
+      model: 'gemini-2.5-flash',
       systemInstruction,
       generationConfig: {
         responseMimeType: 'application/json'
       }
     });
 
-    const response = await model.generateContent(rawText);
+    let response;
+    if (imageBase64 && imageBase64.trim().length > 0) {
+      const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, '').trim();
+      const promptText = rawText && rawText.trim().length > 0
+        ? `Analyze this event poster/screenshot and extract all structured event details. Supplemental on-device OCR/QR context:\n${rawText}`
+        : 'Analyze this event poster/screenshot and extract all structured event details.';
+      response = await model.generateContent([
+        { inlineData: { data: cleanBase64, mimeType: imageMimeType || 'image/jpeg' } },
+        { text: promptText }
+      ]);
+    } else {
+      response = await model.generateContent(rawText);
+    }
+
     const parsed = JSON.parse(response.response.text().trim());
     return {
       ...parsed,

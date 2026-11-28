@@ -5,11 +5,16 @@ import { extractEventDetails } from '../services/aiExtractor.js';
 export const extractRouter = Router();
 
 const extractSchema = z.object({
-  rawText: z.string().min(1, 'rawText cannot be empty'),
+  rawText: z.string().optional().default(''),
+  imageBase64: z.string().optional(),
+  imageMimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).default('image/jpeg'),
   sourceType: z.enum(['notification', 'poster', 'paste']).default('paste'),
   currentIsoTime: z.string().optional(),
   timezone: z.string().default('Asia/Kolkata')
-});
+}).refine(
+  (data) => data.rawText.trim().length > 0 || (data.imageBase64 && data.imageBase64.trim().length > 0),
+  { message: 'Either rawText or imageBase64 must be provided' }
+);
 
 extractRouter.post('/', async (req, res) => {
   const parseResult = extractSchema.safeParse(req.body);
@@ -21,11 +26,13 @@ extractRouter.post('/', async (req, res) => {
     });
   }
 
-  const { rawText, sourceType, currentIsoTime, timezone } = parseResult.data;
+  const { rawText, imageBase64, imageMimeType, sourceType, currentIsoTime, timezone } = parseResult.data;
 
   try {
     const data = await extractEventDetails({
       rawText,
+      imageBase64,
+      imageMimeType,
       sourceType,
       currentIsoTime,
       timezone

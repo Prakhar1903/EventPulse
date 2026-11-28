@@ -7,7 +7,9 @@ data class ExtractRequest(
     @SerializedName("rawText") val rawText: String,
     @SerializedName("sourceType") val sourceType: String = "paste", // "notification" | "poster" | "paste"
     @SerializedName("currentIsoTime") val currentIsoTime: String? = null,
-    @SerializedName("timezone") val timezone: String = "Asia/Kolkata"
+    @SerializedName("timezone") val timezone: String = "Asia/Kolkata",
+    @SerializedName("imageBase64") val imageBase64: String? = null,
+    @SerializedName("imageMimeType") val imageMimeType: String? = null
 )
 
 data class ExtractResponse(

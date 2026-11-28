@@ -169,7 +169,9 @@ class EventRepository @Inject constructor(
 
     suspend fun extractFromText(
         rawText: String,
-        sourceType: String = "paste"
+        sourceType: String = "paste",
+        imageBase64: String? = null,
+        imageMimeType: String? = null
     ): Result<ExtractedEventDto> {
         return try {
             val response = apiService.extractEvent(
@@ -177,7 +179,9 @@ class EventRepository @Inject constructor(
                     rawText = rawText,
                     sourceType = sourceType,
                     currentIsoTime = Instant.now().toString(),
-                    timezone = "Asia/Kolkata"
+                    timezone = "Asia/Kolkata",
+                    imageBase64 = imageBase64,
+                    imageMimeType = imageMimeType
                 )
             )
             if (response.isSuccessful && response.body()?.success == true) {
