@@ -691,13 +691,19 @@ fun SettingsScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(40.dp),
+                            .heightIn(min = 42.dp),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Outlined.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Choose Installed App", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "Choose Installed App",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     if (monitoredApps.isEmpty()) {
@@ -790,7 +796,14 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = newPackageInput,
                                 onValueChange = { newPackageInput = it },
-                                placeholder = { Text("com.example.app", fontSize = 12.sp) },
+                                placeholder = {
+                                    Text(
+                                        "com.example.app",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.weight(1.4f),
                                 shape = RoundedCornerShape(10.dp),
                                 singleLine = true,
@@ -802,7 +815,14 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = newLabelInput,
                                 onValueChange = { newLabelInput = it },
-                                placeholder = { Text("Label", fontSize = 12.sp) },
+                                placeholder = {
+                                    Text(
+                                        "Label",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 singleLine = true,
@@ -960,7 +980,14 @@ private fun InstalledAppPickerDialog(
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = { Text("Search installed apps...", fontSize = 13.sp) },
+                    placeholder = {
+                        Text(
+                            text = "Search installed apps...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (search.isNotBlank()) {

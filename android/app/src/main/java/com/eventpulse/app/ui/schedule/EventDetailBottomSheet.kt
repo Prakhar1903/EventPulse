@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eventpulse.app.data.local.CustomAlarmEntity
@@ -394,19 +396,26 @@ fun EventDetailBottomSheet(
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.applyUrl)))
                             } catch (_: Exception) {}
                         },
-                        modifier = Modifier.weight(1f).height(40.dp),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isDrive) "Apply" else "Open Link", fontSize = 13.sp)
+                        Text(
+                            text = if (isDrive) "Apply" else "Open Link",
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
                 OutlinedButton(
                     onClick = onToggleApplied,
-                    modifier = Modifier.weight(1f).height(40.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = if (item.isApplied) {
                         ButtonDefaults.outlinedButtonColors(
                             containerColor = SemanticPillColors.appliedContainer(isDark),
@@ -418,7 +427,12 @@ fun EventDetailBottomSheet(
                 ) {
                     Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (item.isApplied) "Applied" else "Mark Applied", fontSize = 13.sp)
+                    Text(
+                        text = if (item.isApplied) "Applied" else "Mark Applied",
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -439,12 +453,13 @@ fun EventDetailBottomSheet(
                         }
                         context.startActivity(calendarIntent)
                     },
-                    modifier = Modifier.weight(1f).height(38.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Calendar", fontSize = 12.sp)
+                    Text("Calendar", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 OutlinedButton(
@@ -452,15 +467,16 @@ fun EventDetailBottomSheet(
                         onDelete()
                         onDismiss()
                     },
-                    modifier = Modifier.weight(1f).height(38.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = SemanticPillColors.criticalContent(isDark)
                     )
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Delete", fontSize = 12.sp)
+                    Text("Delete", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

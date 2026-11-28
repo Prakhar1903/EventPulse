@@ -183,7 +183,7 @@ start_emulator() {
         exit 1
     fi
 
-    "$ADB_BIN" start-server >/dev/null 2>&1 || true
+    "$ADB_BIN" start-server >/dev/null 2>&1 9>&- || true
     local existing_serial
     existing_serial="$(find_emulator_serial)"
 
@@ -227,10 +227,14 @@ start_emulator() {
     fi
 
     log_msg "Waiting for $serial to finish booting..."
-    "$ADB_BIN" -s "$serial" wait-for-device >/dev/null 2>&1 || true
+    timeout 30 "$ADB_BIN" -s "$serial" wait-for-device >/dev/null 2>&1 || true
 
     local booted="0"
     for _ in $(seq 1 120); do
+        if [ -z "$(find_qemu_pids "$avd_name")" ] && [ -z "$(find_emulator_serial)" ]; then
+            notify_user "EventPulse Emulator Exited" "Emulator closed unexpectedly before finishing boot. Check $EMULATOR_LOG" "critical"
+            exit 1
+        fi
         local boot_done boot_anim
         boot_done="$("$ADB_BIN" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
         boot_anim="$("$ADB_BIN" -s "$serial" shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r' || true)"
@@ -246,11 +250,9 @@ start_emulator() {
         exit 1
     fi
 
-    if ! "$ADB_BIN" -s "$serial" shell pm list packages "$APP_PACKAGE" 2>/dev/null | grep -q "$APP_PACKAGE"; then
-        if [ -f "$APK_PATH" ]; then
-            log_msg "Installing EventPulse debug APK..."
-            "$ADB_BIN" -s "$serial" install -r "$APK_PATH" >>"$EMULATOR_LOG" 2>&1 || true
-        fi
+    if [ -f "$APK_PATH" ]; then
+        log_msg "Installing EventPulse debug APK..."
+        "$ADB_BIN" -s "$serial" install -r "$APK_PATH" >>"$EMULATOR_LOG" 2>&1 || true
     fi
 
     log_msg "Opening EventPulse on $serial..."

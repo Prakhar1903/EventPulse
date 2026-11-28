@@ -23,6 +23,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.eventpulse.app.R
 import kotlin.math.abs
 
@@ -57,6 +59,28 @@ class AlarmActivity : AppCompatActivity() {
         }
 
         setContentView(R.layout.activity_alarm)
+
+        val rootView = findViewById<View>(R.id.layoutAlarmRoot)
+        val bottomSection = findViewById<View>(R.id.layoutBottomSection)
+        val scrollContent = findViewById<View>(R.id.scrollAlarmContent)
+        val baseBottomPadding = bottomSection.paddingBottom
+        val baseScrollTopPadding = scrollContent.paddingTop
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            bottomSection.setPadding(
+                bottomSection.paddingLeft,
+                bottomSection.paddingTop,
+                bottomSection.paddingRight,
+                baseBottomPadding + bars.bottom
+            )
+            scrollContent.setPadding(
+                scrollContent.paddingLeft,
+                baseScrollTopPadding + bars.top,
+                scrollContent.paddingRight,
+                scrollContent.paddingBottom
+            )
+            insets
+        }
 
         eventId = intent.getStringExtra("EVENT_ID") ?: ""
         val eventTitle = intent.getStringExtra("EVENT_TITLE") ?: "Event Deadline"
@@ -164,10 +188,10 @@ class AlarmActivity : AppCompatActivity() {
 
                     if (currentOffset <= -threshold) {
                         isActionTriggered = true
-                        handleSnooze()
+                        handleCancelAll()
                     } else if (currentOffset >= threshold) {
                         isActionTriggered = true
-                        handleCancelAll()
+                        handleSnooze()
                     } else {
                         view.animate()
                             .x(initialX)

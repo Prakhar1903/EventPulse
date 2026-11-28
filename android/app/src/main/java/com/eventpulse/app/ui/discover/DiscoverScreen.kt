@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -125,7 +126,15 @@ fun DiscoverScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search company, role, or topic...", fontSize = 13.sp) },
+                    placeholder = {
+                        Text(
+                            text = "Search company, role, or topic...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium,
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotBlank()) {
@@ -134,9 +143,7 @@ fun DiscoverScreen(
                             }
                         }
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
+                    modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -147,7 +154,7 @@ fun DiscoverScreen(
 
                 OutlinedButton(
                     onClick = { showTopics = !showTopics },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.height(54.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(
                         0.8.dp,
@@ -462,23 +469,23 @@ fun DiscoverEventCard(
                     if (!event.applyUrl.isNullOrBlank()) {
                         OutlinedButton(
                             onClick = onOpenUrl,
-                            modifier = Modifier.height(34.dp),
+                            modifier = Modifier.heightIn(min = 36.dp),
                             shape = RoundedCornerShape(9.dp),
                             border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(imageVector = Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Apply", fontSize = 12.sp)
+                            Text("Apply", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
                     Button(
                         onClick = onAddToSchedule,
                         enabled = !isTracked,
-                        modifier = Modifier.height(34.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         shape = RoundedCornerShape(9.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = if (isTracked) {
                             ButtonDefaults.buttonColors(
                                 containerColor = SemanticPillColors.appliedContainer(isDark),
@@ -499,7 +506,9 @@ fun DiscoverEventCard(
                         Text(
                             text = if (isTracked) "Tracked" else "Track",
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

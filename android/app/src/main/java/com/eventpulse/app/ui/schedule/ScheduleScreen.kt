@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1220,13 +1221,19 @@ fun DeadlineCard(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp),
+                            .heightIn(min = 38.dp),
                         shape = RoundedCornerShape(9.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text(if (isDrive) "Apply" else "Open", fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        Text(
+                            text = if (isDrive) "Apply" else "Open",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -1234,9 +1241,9 @@ fun DeadlineCard(
                     onClick = onToggleApplied,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp),
+                        .heightIn(min = 38.dp),
                     shape = RoundedCornerShape(9.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     border = BorderStroke(
                         0.8.dp,
                         if (item.isApplied) SemanticPillColors.appliedContent(isDark).copy(alpha = 0.5f)
@@ -1259,13 +1266,14 @@ fun DeadlineCard(
                         text = if (item.isApplied) "Applied" else "Mark Applied",
                         fontSize = 12.sp,
                         fontWeight = if (item.isApplied) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Surface(
                     onClick = { shareDeadlineSummary(context, item) },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(38.dp),
                     shape = RoundedCornerShape(9.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
@@ -1292,7 +1300,7 @@ fun DeadlineCard(
                         }
                         context.startActivity(calendarIntent)
                     },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(38.dp),
                     shape = RoundedCornerShape(9.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
@@ -1454,7 +1462,8 @@ fun EmptyScheduleState(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth(0.75f)
-                    .height(42.dp)
+                    .heightIn(min = 44.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Icon(Icons.Outlined.Today, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(modifier = Modifier.width(8.dp))

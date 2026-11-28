@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -209,13 +210,19 @@ fun CaptureScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp),
+                                .heightIn(min = 42.dp),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Camera", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Camera",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         OutlinedButton(
@@ -226,14 +233,20 @@ fun CaptureScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp),
+                                .heightIn(min = 42.dp),
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Photo Library", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Photo Library",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -267,8 +280,8 @@ fun CaptureScreen(
                                     inputText = clipText.text
                                 }
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) {
                             Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -288,7 +301,7 @@ fun CaptureScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(120.dp),
+                            .heightIn(min = 120.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -305,8 +318,9 @@ fun CaptureScreen(
                         enabled = inputText.isNotBlank(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp),
-                        shape = RoundedCornerShape(10.dp)
+                            .heightIn(min = 44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text("Extract Deadline", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -551,28 +565,39 @@ fun CaptureScreen(
                                 Button(
                                     onClick = { viewModel.saveEvent(extracted, state.rawSnippet) },
                                     modifier = Modifier
-                                        .weight(1.2f)
-                                        .height(40.dp),
+                                        .weight(1.15f)
+                                        .heightIn(min = 42.dp),
                                     shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save & Set Alarms", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Save & Set Alarms",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
 
                                 OutlinedButton(
                                     onClick = { showReportDialog = true },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(40.dp),
+                                        .heightIn(min = 42.dp),
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                                    contentPadding = PaddingValues(horizontal = 10.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                 ) {
                                     Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Report AI Issue", fontSize = 12.sp, maxLines = 1)
+                                    Text(
+                                        text = "Report AI Issue",
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/layoutAlarmRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#090E1A">
@@ -12,8 +14,8 @@
         android:layout_alignParentBottom="true"
         android:orientation="vertical"
         android:gravity="center_horizontal"
-        android:paddingStart="24dp"
-        android:paddingEnd="24dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
         android:paddingBottom="36dp"
         android:paddingTop="12dp">
 
@@ -43,68 +45,83 @@
             android:letterSpacing="0.03"
             android:layout_marginBottom="12dp" />
 
-        <!-- Large Dual-Action Horizontal Slider (86dp) -->
+        <!-- Large Dual-Action Horizontal Slider (76dp) -->
         <FrameLayout
             android:id="@+id/layoutSliderContainer"
             android:layout_width="match_parent"
-            android:layout_height="86dp"
+            android:layout_height="76dp"
             android:background="@drawable/slider_track_bg"
             android:padding="6dp">
 
-            <!-- Background Track Action Labels -->
+            <!-- Background Track Action Labels with explicit center thumb clearance -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <!-- Left Action: Cancel All Alarms -->
-                <TextView
+                <androidx.appcompat.widget.AppCompatTextView
                     android:id="@+id/tvSliderLeftLabel"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:gravity="center_vertical|start"
-                    android:paddingStart="22dp"
-                    android:paddingEnd="20dp"
-                    android:singleLine="true"
-                    android:text="‹   CANCEL ALL"
-                    android:textColor="#F87171"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
+                    android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="0.08" />
+                    android:gravity="center"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="8dp"
+                    android:text="‹ CANCEL ALL"
+                    android:textColor="#F87171"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="12sp"
+                    app:autoSizeMinTextSize="9sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform" />
+
+                <Space
+                    android:layout_width="68dp"
+                    android:layout_height="match_parent" />
 
                 <!-- Right Action: Snooze Alarm -->
-                <TextView
+                <androidx.appcompat.widget.AppCompatTextView
                     android:id="@+id/tvSliderRightLabel"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:gravity="center_vertical|end"
-                    android:paddingStart="20dp"
-                    android:paddingEnd="22dp"
-                    android:singleLine="true"
-                    android:text="SNOOZE   ›"
-                    android:textColor="#38BDF8"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
+                    android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="0.08" />
+                    android:gravity="center"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="10dp"
+                    android:text="SNOOZE ›"
+                    android:textColor="#38BDF8"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="12sp"
+                    app:autoSizeMinTextSize="9sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform" />
             </LinearLayout>
 
-            <!-- Center Draggable Thumb Handle (74dp x 74dp) -->
+            <!-- Center Draggable Thumb Handle (60dp x 60dp) -->
             <FrameLayout
                 android:id="@+id/layoutSliderThumb"
-                android:layout_width="74dp"
-                android:layout_height="74dp"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
                 android:layout_gravity="center"
                 android:background="@drawable/slider_thumb_bg"
                 android:elevation="8dp">
 
                 <ImageView
                     android:id="@+id/ivThumbIcon"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_slider_chevrons"
                     android:contentDescription="Slide Handle" />
@@ -116,6 +133,7 @@
 
     <!-- Center Content Section: Balanced and Vertically Centered -->
     <ScrollView
+        android:id="@+id/scrollAlarmContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_above="@id/layoutBottomSection"
