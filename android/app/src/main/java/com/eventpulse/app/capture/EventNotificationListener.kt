@@ -208,12 +208,24 @@ class EventNotificationListener : NotificationListenerService() {
                 )
                 if (extractResult.isSuccess) {
                     val aiData = extractResult.getOrThrow()
-                    if (!aiData.isEventOrDeadline) return@launch
+                    if (!aiData.isEventOrDeadline) {
+                        // Roll back Stage-1 false positive if AI determined this is non-event chatter
+                        if (savedEntity != null) {
+                            repository.deleteEvent(savedEntity.id)
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            nm.cancel(savedEntity.id.hashCode())
+                            Log.d(TAG, "Stage-2 rejected Stage-1 false positive: ${savedEntity.title}")
+                        }
+                        return@launch
+                    }
 
                     val aiDeadlineMillis = parseIsoOrNull(aiData.registrationDeadlineIso)
                     if (savedEntity == null) {
-                        val deadlineMillis = aiDeadlineMillis?.takeIf { it > now }
-                            ?: (now + 24 * 60 * 60 * 1000L)
+                        if (aiDeadlineMillis != null && aiDeadlineMillis <= now) {
+                            Log.d(TAG, "Ignoring already-expired AI deadline for: ${aiData.title}")
+                            return@launch
+                        }
+                        val deadlineMillis = aiDeadlineMillis ?: (now + 24 * 60 * 60 * 1000L)
                         val newEntity = buildEntityFromAi(
                             id = UUID.randomUUID().toString(),
                             aiData = aiData,
@@ -227,7 +239,7 @@ class EventNotificationListener : NotificationListenerService() {
                         )
                         postTrackedConfirmation(newEntity)
                         Log.d(TAG, "Stage-2 extracted & alarms scheduled: ${newEntity.title}")
-                    } else if (aiData.confidence > 0.85f) {
+                    } else if (aiData.extractedVia == "gemini" || aiData.confidence > savedEntity.confidence) {
                         val updatedDeadline = aiDeadlineMillis?.takeIf { it > now } ?: savedEntity.deadlineTimestamp
                         val deadlineChanged = updatedDeadline != savedEntity.deadlineTimestamp
                         val updatedEntity = savedEntity.copy(
@@ -253,6 +265,9 @@ class EventNotificationListener : NotificationListenerService() {
                             stage1Minutes = stage1Minutes,
                             stage2Minutes = stage2Minutes
                         )
+                        if (deadlineChanged || updatedEntity.title != savedEntity.title) {
+                            postTrackedConfirmation(updatedEntity)
+                        }
                         Log.d(TAG, "Stage-2 enhanced event: ${updatedEntity.title}")
                     }
                 }
@@ -292,11 +307,7 @@ class EventNotificationListener : NotificationListenerService() {
     }
 
     private fun parseIsoOrNull(iso: String): Long? {
-        return try {
-            Instant.parse(iso).toEpochMilli()
-        } catch (e: Exception) {
-            null
-        }
+        return DateTimeUtils.parseIsoToEpochMillis(iso)
     }
 
     private fun buildEntityFromAi(

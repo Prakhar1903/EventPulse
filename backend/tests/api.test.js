@@ -93,6 +93,33 @@ describe('EventPulse Backend API Tests', () => {
     assert.ok(body.feedbackId);
   });
 
+  test('POST /events/extract accepts null image fields and malformed currentIsoTime', async () => {
+    const res = await fetch(`${baseUrl}/events/extract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rawText: 'Campus workshop deadline tomorrow at 5:00 PM',
+        imageBase64: null,
+        imageMimeType: null,
+        sourceType: 'paste',
+        currentIsoTime: 'not-a-valid-iso-date'
+      })
+    });
+    assert.strictEqual(res.status, 200);
+    const body = await res.json();
+    assert.strictEqual(body.success, true);
+    assert.ok(body.data.registrationDeadlineIso);
+  });
+
+  test('GET /events/discover?page=0 clamps to page 1 instead of negative slice', async () => {
+    const res = await fetch(`${baseUrl}/events/discover?page=0&limit=5`);
+    assert.strictEqual(res.status, 200);
+    const body = await res.json();
+    assert.strictEqual(body.success, true);
+    assert.strictEqual(body.events.length, 5);
+    assert.strictEqual(body.events[0].id, 'disc-001');
+  });
+
   test('Stop test server', async () => {
     await new Promise((resolve) => server.close(resolve));
   });

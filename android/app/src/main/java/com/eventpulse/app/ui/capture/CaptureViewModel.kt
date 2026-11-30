@@ -42,6 +42,9 @@ class CaptureViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<CaptureUiState>(CaptureUiState.Idle)
     val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
 
+    private val _feedbackStatus = MutableStateFlow<String?>(null)
+    val feedbackStatus: StateFlow<String?> = _feedbackStatus.asStateFlow()
+
     private val ocrProcessor = OcrProcessor()
 
     fun processSharedText(text: String) {
@@ -102,14 +105,15 @@ class CaptureViewModel @Inject constructor(
             )
             if (result.isSuccess) {
                 var extracted = result.getOrThrow()
+                if (!extracted.isEventOrDeadline && qrUrl.isNullOrBlank()) {
+                    _uiState.value = CaptureUiState.Error("No actionable event or deadline was detected in this notice.")
+                    return@launch
+                }
                 if (extracted.applyUrl.isNullOrBlank() && !qrUrl.isNullOrBlank()) {
                     extracted = extracted.copy(applyUrl = qrUrl)
                 }
-                val deadlineMillis = try {
-                    Instant.parse(extracted.registrationDeadlineIso).toEpochMilli()
-                } catch (e: Exception) {
-                    System.currentTimeMillis() + 24 * 3600 * 1000L
-                }
+                val deadlineMillis = DateTimeUtils.parseIsoToEpochMillis(extracted.registrationDeadlineIso)
+                    ?: (System.currentTimeMillis() + 24 * 3600 * 1000L)
                 val clashes = repository.checkClashes(deadlineMillis)
                 _uiState.value = CaptureUiState.Review(
                     extracted = extracted,
@@ -170,11 +174,8 @@ class CaptureViewModel @Inject constructor(
 
     fun saveEvent(extracted: ExtractedEventDto, rawSnippet: String) {
         viewModelScope.launch {
-            val deadlineMillis = try {
-                Instant.parse(extracted.registrationDeadlineIso).toEpochMilli()
-            } catch (e: Exception) {
-                System.currentTimeMillis() + 24 * 3600 * 1000L
-            }
+            val deadlineMillis = DateTimeUtils.parseIsoToEpochMillis(extracted.registrationDeadlineIso)
+                ?: (System.currentTimeMillis() + 24 * 3600 * 1000L)
 
             val event = EventEntity(
                 id = UUID.randomUUID().toString(),
@@ -205,7 +206,7 @@ class CaptureViewModel @Inject constructor(
 
     fun reportAiIssue(rawSnippet: String, issue: String, comments: String, extracted: ExtractedEventDto) {
         viewModelScope.launch {
-            repository.submitAiFeedback(
+            val result = repository.submitAiFeedback(
                 eventId = null,
                 rawSnippet = rawSnippet,
                 reportedIssue = issue,
@@ -217,7 +218,16 @@ class CaptureViewModel @Inject constructor(
                 userCorrections = null,
                 comments = comments
             )
+            _feedbackStatus.value = if (result.isSuccess) {
+                result.getOrNull() ?: "Feedback submitted"
+            } else {
+                "Could not send feedback. Please try again later."
+            }
         }
+    }
+
+    fun clearFeedbackStatus() {
+        _feedbackStatus.value = null
     }
 
     fun resetState() {

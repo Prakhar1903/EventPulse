@@ -83,4 +83,21 @@ class DeadlineParserTest {
         )
         assertNull(result)
     }
+
+    @Test
+    fun testExtractUrl_stripsTrailingSentencePunctuation() {
+        val url = DeadlineParser.extractUrl("Apply at https://careers.example.com/drive).")
+        assertEquals("https://careers.example.com/drive", url)
+    }
+
+    @Test
+    fun testExtractDeadlineTimestamp_ignoresRatiosLike24By7AndCgpa() {
+        val fixedNow = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 25, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        assertNull(DeadlineParser.extractDeadlineTimestamp("Portal support 24/7 for students", fixedNow))
+        assertNull(DeadlineParser.extractDeadlineTimestamp("Eligibility 9/10 CGPA required", fixedNow))
+    }
 }

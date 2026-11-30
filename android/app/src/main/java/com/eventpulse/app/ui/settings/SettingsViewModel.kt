@@ -127,11 +127,17 @@ class SettingsViewModel @Inject constructor(
     fun setStage1Offset(minutes: Int) {
         prefs.edit().putInt("stage1_offset", minutes).apply()
         _stage1OffsetMinutes.value = minutes
+        viewModelScope.launch {
+            repository.rescheduleAllActiveAlarms(minutes, _stage2OffsetMinutes.value)
+        }
     }
 
     fun setStage2Offset(minutes: Int) {
         prefs.edit().putInt("stage2_offset", minutes).apply()
         _stage2OffsetMinutes.value = minutes
+        viewModelScope.launch {
+            repository.rescheduleAllActiveAlarms(_stage1OffsetMinutes.value, minutes)
+        }
     }
 
     fun refreshPermissions() {
@@ -364,9 +370,10 @@ class SettingsViewModel @Inject constructor(
                     putExtra("EVENT_TITLE", sampleEvent.title)
                     putExtra("DEADLINE_FORMATTED", sampleEvent.deadlineFormatted)
                     putExtra("PACKAGE_INFO", sampleEvent.packageInfo ?: "")
-                    putExtra("RAW_TEXT", sampleEvent.description ?: "")
+                    putExtra("RAW_TEXT", sampleEvent.rawSnippet ?: sampleEvent.description ?: "")
                     putExtra("ALARM_STAGE", 1)
                     putExtra("STAGE_TITLE", "TEST SIMULATION ALARM")
+                    putExtra("CUSTOM_ALARM_ID", "${sampleEvent.id}_stage1")
                     putExtra("APPLY_URL", sampleEvent.applyUrl ?: "")
                 }
                 context.sendBroadcast(testIntent)

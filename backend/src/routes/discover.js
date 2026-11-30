@@ -2,14 +2,14 @@ import { Router } from 'express';
 
 export const discoverRouter = Router();
 
-export const CURATED_EVENTS = [
+export const CURATED_EVENT_TEMPLATES = [
   {
     id: "disc-001",
     title: "Smart India Hackathon 2026",
     organizer: "Ministry of Education & AICTE",
     category: "hackathon",
-    registrationDeadlineIso: new Date(Date.now() + 10 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 25 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 10,
+    eventStartOffsetDays: 25,
     venue: "Nationwide Nodal Centers & Online",
     applyUrl: "https://www.sih.gov.in",
     tags: ["AI/ML", "Web Dev", "Cloud", "National"],
@@ -21,8 +21,8 @@ export const CURATED_EVENTS = [
     title: "Google Summer of Code 2027",
     organizer: "Google Open Source",
     category: "hackathon",
-    registrationDeadlineIso: new Date(Date.now() + 18 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 45 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 18,
+    eventStartOffsetDays: 45,
     venue: "Remote / Online",
     applyUrl: "https://summerofcode.withgoogle.com",
     tags: ["Open Source", "Python", "Mobile", "Web Dev"],
@@ -34,8 +34,8 @@ export const CURATED_EVENTS = [
     title: "ICPC Asia West Regional Contest 2026",
     organizer: "International Collegiate Programming Contest",
     category: "contest",
-    registrationDeadlineIso: new Date(Date.now() + 8 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 15 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 8,
+    eventStartOffsetDays: 15,
     venue: "IIT Kanpur Campus",
     applyUrl: "https://icpc.global",
     tags: ["Competitive Programming", "C++", "Algorithms"],
@@ -47,8 +47,8 @@ export const CURATED_EVENTS = [
     title: "MLH Global Hack Week 2026",
     organizer: "Major League Hacking",
     category: "hackathon",
-    registrationDeadlineIso: new Date(Date.now() + 4 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 4,
+    eventStartOffsetDays: 6,
     venue: "Discord / Online",
     applyUrl: "https://globalhackweek.mlh.io",
     tags: ["Web Dev", "AI/ML", "Design", "Beginner Friendly"],
@@ -60,8 +60,8 @@ export const CURATED_EVENTS = [
     title: "AWS Cloud & GenAI Hands-on Workshop",
     organizer: "Amazon Web Services Student Community",
     category: "workshop",
-    registrationDeadlineIso: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 5 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 3,
+    eventStartOffsetDays: 5,
     venue: "Online via AWS Chime",
     applyUrl: "https://aws.amazon.com/developer/community/students",
     tags: ["Cloud", "AI/ML", "DevOps"],
@@ -73,8 +73,9 @@ export const CURATED_EVENTS = [
     title: "Codeforces Round #980 (Div. 2)",
     organizer: "Codeforces",
     category: "contest",
-    registrationDeadlineIso: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 2 * 24 * 3600 * 1000 + 3600000).toISOString(),
+    deadlineOffsetDays: 2,
+    eventStartOffsetDays: 2,
+    eventStartExtraMs: 3600000,
     venue: "Codeforces Online Platform",
     applyUrl: "https://codeforces.com/contests",
     tags: ["Competitive Programming", "Algorithms", "Math"],
@@ -86,8 +87,8 @@ export const CURATED_EVENTS = [
     title: "Microsoft Imagine Cup 2027",
     organizer: "Microsoft",
     category: "hackathon",
-    registrationDeadlineIso: new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 20,
+    eventStartOffsetDays: 60,
     venue: "Microsoft Reactor & Online",
     applyUrl: "https://imaginecup.microsoft.com",
     tags: ["AI/ML", "Cloud", "Sustainability", "Startup"],
@@ -99,8 +100,8 @@ export const CURATED_EVENTS = [
     title: "ETHIndia 2026 Web3 Hackathon",
     organizer: "Devfolio & ETHGlobal",
     category: "hackathon",
-    registrationDeadlineIso: new Date(Date.now() + 12 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 12,
+    eventStartOffsetDays: 30,
     venue: "KTPO, Bengaluru",
     applyUrl: "https://ethindia.co",
     tags: ["Web3", "Blockchain", "Web Dev"],
@@ -112,8 +113,8 @@ export const CURATED_EVENTS = [
     title: "Atlassian University Internship & Placement Drive",
     organizer: "Atlassian Campus Hiring",
     category: "placement",
-    registrationDeadlineIso: new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 6,
+    eventStartOffsetDays: 14,
     venue: "Online Assessment (HackerRank)",
     applyUrl: "https://www.atlassian.com/company/careers/students",
     tags: ["Placement", "Java", "Cloud", "Distributed Systems"],
@@ -125,8 +126,8 @@ export const CURATED_EVENTS = [
     title: "NVIDIA Deep Learning Institute (DLI) Workshop",
     organizer: "NVIDIA DLI University Ambassador",
     category: "workshop",
-    registrationDeadlineIso: new Date(Date.now() + 5 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 9 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 5,
+    eventStartOffsetDays: 9,
     venue: "Virtual Lab via GPU Cloud",
     applyUrl: "https://www.nvidia.com/en-us/training",
     tags: ["AI/ML", "Python", "GPU", "Certification"],
@@ -138,8 +139,8 @@ export const CURATED_EVENTS = [
     title: "CyberDefenders National CTF 2026",
     organizer: "Nullcon Cybersecurity Community",
     category: "contest",
-    registrationDeadlineIso: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 11 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 7,
+    eventStartOffsetDays: 11,
     venue: "Online CTF Platform",
     applyUrl: "https://cyberdefenders.org",
     tags: ["Cybersecurity", "Reverse Engineering", "Web Security"],
@@ -151,8 +152,8 @@ export const CURATED_EVENTS = [
     title: "Google Solution Challenge 2027",
     organizer: "Google Developer Student Clubs",
     category: "hackathon",
-    registrationDeadlineIso: new Date(Date.now() + 22 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 50 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 22,
+    eventStartOffsetDays: 50,
     venue: "Online Submission",
     applyUrl: "https://developers.google.com/community/gdsc-solution-challenge",
     tags: ["Mobile", "Flutter", "AI/ML", "Cloud"],
@@ -164,8 +165,9 @@ export const CURATED_EVENTS = [
     title: "LeetCode Biweekly Coding Championship",
     organizer: "LeetCode Contest Team",
     category: "contest",
-    registrationDeadlineIso: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 3 * 24 * 3600 * 1000 + 7200000).toISOString(),
+    deadlineOffsetDays: 3,
+    eventStartOffsetDays: 3,
+    eventStartExtraMs: 7200000,
     venue: "LeetCode Online",
     applyUrl: "https://leetcode.com/contest",
     tags: ["Competitive Programming", "Data Structures"],
@@ -177,8 +179,8 @@ export const CURATED_EVENTS = [
     title: "Goldman Sachs Engineering Campus Hiring 2027",
     organizer: "Goldman Sachs University Relations",
     category: "placement",
-    registrationDeadlineIso: new Date(Date.now() + 9 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 18 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 9,
+    eventStartOffsetDays: 18,
     venue: "Online Aptitude & Tech Round",
     applyUrl: "https://www.goldmansachs.com/careers/students",
     tags: ["Placement", "FinTech", "C++", "Java"],
@@ -190,8 +192,8 @@ export const CURATED_EVENTS = [
     title: "TechCrunch Global Student Career Fair 2027",
     organizer: "TechCrunch Talent Network",
     category: "career_fair",
-    registrationDeadlineIso: new Date(Date.now() + 15 * 24 * 3600 * 1000).toISOString(),
-    eventStartIso: new Date(Date.now() + 28 * 24 * 3600 * 1000).toISOString(),
+    deadlineOffsetDays: 15,
+    eventStartOffsetDays: 28,
     venue: "Virtual Booths & Hopin",
     applyUrl: "https://techcrunch.com/events",
     tags: ["Startup", "Open Source", "Design", "Product"],
@@ -200,10 +202,21 @@ export const CURATED_EVENTS = [
   }
 ];
 
+export function buildCuratedEvents(nowMs = Date.now()) {
+  const DAY_MS = 24 * 3600 * 1000;
+  return CURATED_EVENT_TEMPLATES.map(({ deadlineOffsetDays, eventStartOffsetDays, eventStartExtraMs = 0, ...rest }) => ({
+    ...rest,
+    registrationDeadlineIso: new Date(nowMs + deadlineOffsetDays * DAY_MS).toISOString(),
+    eventStartIso: new Date(nowMs + eventStartOffsetDays * DAY_MS + eventStartExtraMs).toISOString()
+  }));
+}
+
+export const CURATED_EVENTS = buildCuratedEvents();
+
 discoverRouter.get('/', (req, res) => {
   const { tags, category, page = 1, limit = 20 } = req.query;
 
-  let results = [...CURATED_EVENTS];
+  let results = buildCuratedEvents();
 
   if (category && category !== 'all') {
     results = results.filter(e => e.category.toLowerCase() === category.toLowerCase());
@@ -211,7 +224,7 @@ discoverRouter.get('/', (req, res) => {
 
   // Interest-tag ranking: items matching more user tags rank higher
   if (tags) {
-    const userTags = tags.split(',').map(t => t.trim().toLowerCase());
+    const userTags = tags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
     results.sort((a, b) => {
       const matchA = a.tags.filter(t => userTags.includes(t.toLowerCase())).length;
       const matchB = b.tags.filter(t => userTags.includes(t.toLowerCase())).length;
@@ -219,8 +232,8 @@ discoverRouter.get('/', (req, res) => {
     });
   }
 
-  const pageNum = parseInt(page, 10) || 1;
-  const limitNum = parseInt(limit, 10) || 20;
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
   const start = (pageNum - 1) * limitNum;
   const paginated = results.slice(start, start + limitNum);
 

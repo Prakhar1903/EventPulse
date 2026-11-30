@@ -3,6 +3,7 @@ package com.eventpulse.app.ui.schedule
 import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -292,14 +293,16 @@ fun EventDetailBottomSheet(
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = onOpenCustomAlarmPicker,
-                        shape = RoundedCornerShape(9.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Outlined.AlarmAdd, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (customAlarm == null) "Add 3rd" else "Change", fontSize = 12.sp)
+                    if (!item.isApplied) {
+                        OutlinedButton(
+                            onClick = onOpenCustomAlarmPicker,
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Outlined.AlarmAdd, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (customAlarm == null) "Add 3rd" else "Change", fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -451,7 +454,11 @@ fun EventDetailBottomSheet(
                                 putExtra(CalendarContract.Events.EVENT_LOCATION, item.venue)
                             }
                         }
-                        context.startActivity(calendarIntent)
+                        try {
+                            context.startActivity(calendarIntent)
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "No calendar app available", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                     shape = RoundedCornerShape(10.dp),

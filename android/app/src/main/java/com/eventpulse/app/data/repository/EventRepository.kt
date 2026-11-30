@@ -15,7 +15,7 @@ import com.eventpulse.app.data.remote.FeedbackRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
-import java.util.UUID
+import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,8 +27,54 @@ class EventRepository @Inject constructor(
     private val apiService: EventPulseApiService
 ) {
 
+    fun getScheduledEvents(): Flow<List<EventEntity>> {
+        return eventDao.getScheduledEvents()
+    }
+
     fun getUpcomingEvents(): Flow<List<EventEntity>> {
         return eventDao.getActiveUpcomingEvents(System.currentTimeMillis())
+    }
+
+    fun getConfiguredAlarmOffsets(): Pair<Int, Int> {
+        val prefs = context.getSharedPreferences("eventpulse_settings", Context.MODE_PRIVATE)
+        val stage1 = prefs.getInt("stage1_offset", 120)
+        val stage2 = prefs.getInt("stage2_offset", 60)
+        return stage1 to stage2
+    }
+
+    suspend fun rescheduleAllActiveAlarms(stage1Minutes: Int, stage2Minutes: Int) {
+        val now = System.currentTimeMillis()
+        val activeEvents = eventDao.getActiveUpcomingEventsList(now)
+        for (event in activeEvents) {
+            if (event.isApplied) continue
+            val allAlarms = eventDao.getAlarmsForEvent(event.id)
+            val stage1And2 = allAlarms.filter { it.stage == 1 || it.stage == 2 }
+            for (old in stage1And2) {
+                AlarmScheduler.cancelAlarm(context, event.id, old.id, old.stage)
+            }
+            // Remove only stage 1 & 2, preserve custom stage 3 alarms
+            val customAlarms = allAlarms.filter { it.stage == 3 }
+            eventDao.deleteAlarmsForEvent(event.id)
+            for (custom in customAlarms) {
+                eventDao.insertAlarm(custom)
+            }
+            scheduleDefaultStageAlarms(event, stage1Minutes, stage2Minutes)
+        }
+    }
+
+    suspend fun dismissAllCutoffAlarmsForEvent(eventId: String) {
+        val alarms = eventDao.getAlarmsForEvent(eventId)
+        for (alarm in alarms) {
+            AlarmScheduler.cancelAlarm(context, eventId, alarm.id, alarm.stage)
+        }
+        eventDao.dismissAlarmsForEvent(eventId)
+    }
+
+    suspend fun dismissSingleAlarm(eventId: String, alarmId: String, stage: Int) {
+        AlarmScheduler.cancelAlarm(context, eventId, alarmId, stage)
+        if (alarmId.isNotBlank()) {
+            eventDao.dismissAlarm(alarmId)
+        }
     }
 
     suspend fun deleteEvent(id: String) {
@@ -139,12 +185,28 @@ class EventRepository @Inject constructor(
 
     suspend fun saveEventAndScheduleAlarms(
         event: EventEntity,
-        stage1Minutes: Int = 120,
-        stage2Minutes: Int = 60
+        stage1Minutes: Int? = null,
+        stage2Minutes: Int? = null
     ): List<EventEntity> {
-        val clashes = checkClashes(event.deadlineTimestamp, event.id)
-        eventDao.insertEvent(event)
-        scheduleDefaultStageAlarms(event, stage1Minutes, stage2Minutes)
+        val (configured1, configured2) = getConfiguredAlarmOffsets()
+        val s1 = stage1Minutes ?: configured1
+        val s2 = stage2Minutes ?: configured2
+        val existing = eventDao.getEventById(event.id)
+        val mergedEvent = if (existing != null) {
+            event.copy(
+                isApplied = existing.isApplied,
+                appliedAtMillis = existing.appliedAtMillis,
+                notes = existing.notes ?: event.notes,
+                createdAt = existing.createdAt
+            )
+        } else {
+            event
+        }
+        val clashes = checkClashes(mergedEvent.deadlineTimestamp, mergedEvent.id)
+        eventDao.insertEvent(mergedEvent)
+        if (!mergedEvent.isApplied) {
+            scheduleDefaultStageAlarms(mergedEvent, s1, s2)
+        }
         return clashes
     }
 
@@ -179,7 +241,7 @@ class EventRepository @Inject constructor(
                     rawText = rawText,
                     sourceType = sourceType,
                     currentIsoTime = Instant.now().toString(),
-                    timezone = "Asia/Kolkata",
+                    timezone = TimeZone.getDefault().id,
                     imageBase64 = imageBase64,
                     imageMimeType = imageMimeType
                 )

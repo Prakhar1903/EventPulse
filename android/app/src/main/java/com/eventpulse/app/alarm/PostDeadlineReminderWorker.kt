@@ -42,7 +42,7 @@ class PostDeadlineReminderWorker(
         }
 
         AlarmScheduler.initNotificationChannels(context)
-        val notifId = (abs(event.id.hashCode()) % 100000) + 5000
+        val notifId = AlarmScheduler.notificationIdForEvent(event.id) + 5000
 
         val openIntent = PendingIntent.getActivity(
             context,

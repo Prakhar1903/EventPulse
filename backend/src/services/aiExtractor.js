@@ -1,4 +1,69 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { z } from 'zod';
+
+const VALID_CATEGORIES = [
+  'placement',
+  'hackathon',
+  'workshop',
+  'exam',
+  'assignment',
+  'contest',
+  'career_fair',
+  'other'
+];
+
+const geminiOutputSchema = z.object({
+  isEventOrDeadline: z.boolean().catch(true),
+  title: z.string().nullable().optional(),
+  organizer: z.string().nullable().optional(),
+  category: z.string().nullable().optional(),
+  eventStartIso: z.string().nullable().optional(),
+  eventEndIso: z.string().nullable().optional(),
+  registrationDeadlineIso: z.string().nullable().optional(),
+  venue: z.string().nullable().optional(),
+  applyUrl: z.string().nullable().optional(),
+  eligibility: z.string().nullable().optional(),
+  packageInfo: z.string().nullable().optional(),
+  tags: z.array(z.string()).nullable().optional(),
+  confidence: z.number().nullable().optional()
+});
+
+function sanitizeIsoString(value) {
+  if (!value || typeof value !== 'string') return null;
+  const parsed = new Date(value.trim());
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function stripTrailingUrlPunctuation(url) {
+  if (!url || typeof url !== 'string') return null;
+  const cleaned = url.trim().replace(/[.,;!?)\]]+$/, '');
+  return cleaned || null;
+}
+
+function normalizeGeminiPayload(rawParsed, referenceDate) {
+  const checked = geminiOutputSchema.parse(rawParsed);
+  const fallbackDeadline = new Date(referenceDate.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  const normalizedCategory = checked.category?.toLowerCase().trim();
+  const category = VALID_CATEGORIES.includes(normalizedCategory) ? normalizedCategory : 'other';
+  const rawConfidence = typeof checked.confidence === 'number' ? checked.confidence : 0.8;
+
+  return {
+    isEventOrDeadline: checked.isEventOrDeadline,
+    title: checked.title?.trim() || 'New Event Notification',
+    organizer: checked.organizer?.trim() || 'Campus / Community Organizer',
+    category,
+    eventStartIso: sanitizeIsoString(checked.eventStartIso),
+    eventEndIso: sanitizeIsoString(checked.eventEndIso),
+    registrationDeadlineIso: sanitizeIsoString(checked.registrationDeadlineIso) ?? fallbackDeadline,
+    venue: checked.venue?.trim() || null,
+    applyUrl: stripTrailingUrlPunctuation(checked.applyUrl),
+    eligibility: checked.eligibility?.trim() || null,
+    packageInfo: checked.packageInfo?.trim() || null,
+    tags: Array.isArray(checked.tags) ? checked.tags.filter((t) => typeof t === 'string' && t.trim()) : [],
+    confidence: Math.max(0, Math.min(1, rawConfidence)),
+    extractedVia: 'gemini'
+  };
+}
 
 let aiInstance = null;
 
@@ -21,7 +86,8 @@ export async function extractEventDetails({
   timezone = 'Asia/Kolkata'
 }) {
   const ai = getAIClient();
-  const referenceDate = new Date(currentIsoTime);
+  const parsedRef = currentIsoTime ? new Date(currentIsoTime) : new Date();
+  const referenceDate = Number.isNaN(parsedRef.getTime()) ? new Date() : parsedRef;
 
   const systemInstruction = `You are EventPulse AI, an intelligent event deadline parser and noise filter for college and university students.
 Current Client Timestamp: ${referenceDate.toISOString()}
@@ -80,11 +146,11 @@ No markdown formatting, just pure JSON.`;
       response = await model.generateContent(rawText);
     }
 
-    const parsed = JSON.parse(response.response.text().trim());
-    return {
-      ...parsed,
-      extractedVia: 'gemini'
-    };
+    const rawResponseText = response.response.text().trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '');
+    const parsed = JSON.parse(rawResponseText);
+    return normalizeGeminiPayload(parsed, referenceDate);
   } catch (error) {
     console.error('Gemini extraction error, using offline regex fallback:', error);
     return fallbackRegexExtraction(rawText, referenceDate);
@@ -102,7 +168,7 @@ function fallbackRegexExtraction(rawText = '', referenceDate = new Date()) {
 
   // Extract URL
   const urlMatch = text.match(/https?:\/\/[^\s<>"{}|\\^`]+/i);
-  const applyUrl = urlMatch ? urlMatch[0] : null;
+  const applyUrl = urlMatch ? stripTrailingUrlPunctuation(urlMatch[0]) : null;
 
   // Extract Package / Stipend
   const pkgMatch = text.match(/(\d+(?:\.\d+)?\s*(?:LPA|lpa|CTC|ctc|k\/month|per month|Stipend))/i);

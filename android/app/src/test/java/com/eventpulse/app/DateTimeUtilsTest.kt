@@ -75,4 +75,20 @@ class DateTimeUtilsTest {
         assertTrue("Stage 2 (30m before 90m deadline) must be in the future", !summary.stage2.isPast)
         assertEquals("30m before", summary.stage2.label)
     }
+
+    @Test
+    fun testParseIsoToEpochMillis_handlesOffsetsAndLocalDateTime() {
+        val utc = DateTimeUtils.parseIsoToEpochMillis("2026-12-03T18:00:00Z")
+        val ist = DateTimeUtils.parseIsoToEpochMillis("2026-12-03T23:30:00+05:30")
+        assertEquals(utc, ist)
+
+        val localDt = DateTimeUtils.parseIsoToEpochMillis("2026-12-03T18:00:00")
+        assertTrue(localDt != null && localDt > 0L)
+    }
+
+    @Test
+    fun testFormatIsoDeadlineDisplay_includesTime() {
+        val formatted = DateTimeUtils.formatIsoDeadlineDisplay("2026-12-03T18:00:00Z")
+        assertTrue("Expected formatted display to include time ('at')", formatted.contains(" at "))
+    }
 }

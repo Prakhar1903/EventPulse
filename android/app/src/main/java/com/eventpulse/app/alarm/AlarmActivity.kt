@@ -26,6 +26,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.eventpulse.app.R
+import com.eventpulse.app.capture.NotificationListenerEntryPoint
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 class AlarmActivity : AppCompatActivity() {
@@ -230,6 +235,9 @@ class AlarmActivity : AppCompatActivity() {
 
     private fun handleSnooze() {
         stopAlarm()
+        if (eventId.isNotEmpty()) {
+            AlarmScheduler.scheduleSnoozeAlarm(applicationContext, intent, delayMinutes = 10)
+        }
         Toast.makeText(this, "Alarm snoozed (10 mins)", Toast.LENGTH_SHORT).show()
         finish()
     }
@@ -237,9 +245,21 @@ class AlarmActivity : AppCompatActivity() {
     private fun handleCancelAll() {
         stopAlarm()
         if (eventId.isNotEmpty()) {
-            AlarmScheduler.cancelAlarm(this, eventId, customAlarmId, stage)
+            val appContext = applicationContext
+            val targetEventId = eventId
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val entryPoint = EntryPointAccessors.fromApplication(
+                        appContext,
+                        NotificationListenerEntryPoint::class.java
+                    )
+                    entryPoint.eventRepository().dismissAllCutoffAlarmsForEvent(targetEventId)
+                } catch (_: Exception) {
+                    AlarmScheduler.cancelAlarm(appContext, targetEventId, customAlarmId, stage)
+                }
+            }
         }
-        Toast.makeText(this, "Alarm dismissed", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Alarms dismissed", Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -299,7 +319,7 @@ class AlarmActivity : AppCompatActivity() {
         }
 
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(abs(eventId.hashCode()) % 100000)
+        notificationManager.cancel(AlarmScheduler.notificationIdForEvent(eventId))
     }
 
     override fun onDestroy() {

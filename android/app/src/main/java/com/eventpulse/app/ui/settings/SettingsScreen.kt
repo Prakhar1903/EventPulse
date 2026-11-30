@@ -113,7 +113,7 @@ fun SettingsScreen(
     var showAppPickerDialog by remember { mutableStateOf(false) }
     var showManualPackageRow by remember { mutableStateOf(false) }
     var branchDropdownExpanded by remember { mutableStateOf(false) }
-    var cgpaInput by remember(studentProfile.cgpa) { mutableStateOf(studentProfile.cgpa?.toString().orEmpty()) }
+    var cgpaInput by remember { mutableStateOf(studentProfile.cgpa?.toString().orEmpty()) }
     var newPackageInput by remember { mutableStateOf("") }
     var newLabelInput by remember { mutableStateOf("") }
     var simulationTriggeredMessage by remember { mutableStateOf<String?>(null) }

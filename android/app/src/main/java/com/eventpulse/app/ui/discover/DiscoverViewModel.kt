@@ -10,10 +10,12 @@ import com.eventpulse.app.util.DateTimeUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 
@@ -39,6 +41,16 @@ class DiscoverViewModel @Inject constructor(
     )
     val selectedTags: StateFlow<Set<String>> = _selectedTags.asStateFlow()
 
+    private val _selectedCategory = MutableStateFlow<String?>(null)
+
+    val trackedEventIds: StateFlow<Set<String>> = repository.getAllEvents()
+        .map { events -> events.map { it.id }.toSet() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptySet()
+        )
+
     init {
         loadEvents()
     }
@@ -52,10 +64,11 @@ class DiscoverViewModel @Inject constructor(
         }
         _selectedTags.value = current
         prefs.edit().putStringSet("selected_interest_tags", current).apply()
-        loadEvents()
+        loadEvents(_selectedCategory.value)
     }
 
-    fun loadEvents(category: String? = null) {
+    fun loadEvents(category: String? = _selectedCategory.value) {
+        _selectedCategory.value = category
         viewModelScope.launch {
             _uiState.value = DiscoverUiState.Loading
             val tagsParam = if (_selectedTags.value.isNotEmpty()) _selectedTags.value.joinToString(",") else null
@@ -70,11 +83,8 @@ class DiscoverViewModel @Inject constructor(
 
     fun addDiscoverEventToSchedule(item: DiscoverEventDto) {
         viewModelScope.launch {
-            val deadlineMillis = try {
-                Instant.parse(item.registrationDeadlineIso).toEpochMilli()
-            } catch (e: Exception) {
-                System.currentTimeMillis() + 7 * 24 * 3600 * 1000L
-            }
+            val deadlineMillis = DateTimeUtils.parseIsoToEpochMillis(item.registrationDeadlineIso)
+                ?: (System.currentTimeMillis() + 7 * 24 * 3600 * 1000L)
 
             val entity = EventEntity(
                 id = item.id.ifEmpty { UUID.randomUUID().toString() },

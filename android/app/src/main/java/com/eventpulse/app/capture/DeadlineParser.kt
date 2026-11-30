@@ -75,7 +75,8 @@ object DeadlineParser {
     fun extractUrl(content: String): String? {
         val pattern = Pattern.compile("""(?i)\bhttps?://[^\s<>"{}|\\^`]+""")
         val matcher = pattern.matcher(content)
-        return if (matcher.find()) matcher.group(0) else null
+        if (!matcher.find()) return null
+        return matcher.group(0)?.trimEnd('.', ',', ';', '!', '?', ')', ']')?.takeIf { it.length > 8 }
     }
 
     fun extractPackage(content: String): String? {
@@ -226,7 +227,25 @@ object DeadlineParser {
             val monthNum = mNum.group(2)?.toIntOrNull() ?: continue
             if (d !in 1..31 || monthNum !in 1..12) continue
 
-            val rawYear = mNum.group(3)?.toIntOrNull()
+            val rawYearStr = mNum.group(3)
+            // Guard against non-date ratios like "24/7" or "9/10 CGPA" when no explicit year is present
+            if (rawYearStr == null) {
+                if (d == 24 && monthNum == 7) continue
+                val trailingContext = content.substring(mNum.end()).trimStart().lowercase(Locale.ENGLISH)
+                if (trailingContext.startsWith("cgpa") || trailingContext.startsWith("gpa") ||
+                    trailingContext.startsWith("marks") || trailingContext.startsWith("score") ||
+                    trailingContext.startsWith("%")
+                ) {
+                    continue
+                }
+                val prefixContext = content.substring(0, mNum.start()).lowercase(Locale.ENGLISH)
+                val hasDateCueNearby = listOf(
+                    "date", "deadline", "by", "till", "until", "before", "on", "due", "closes", "ends", "register"
+                ).any { cue -> prefixContext.takeLast(30).contains(cue) }
+                if (!hasDateCueNearby && mNum.group(4) == null) continue
+            }
+
+            val rawYear = rawYearStr?.toIntOrNull()
             val y = when {
                 rawYear == null -> currentYear
                 rawYear < 100 -> 2000 + rawYear
@@ -301,8 +320,10 @@ object DeadlineParser {
 
     private fun applyHourMinuteAmPm(cal: Calendar, hour: Int, min: Int, ampm: String): Long {
         var hour24 = hour.coerceIn(0, 23)
-        if (ampm == "PM" && hour < 12) hour24 += 12
-        if (ampm == "AM" && hour == 12) hour24 = 0
+        if (hour24 <= 12) {
+            if (ampm == "PM" && hour24 < 12) hour24 += 12
+            if (ampm == "AM" && hour24 == 12) hour24 = 0
+        }
         cal.set(Calendar.HOUR_OF_DAY, hour24)
         cal.set(Calendar.MINUTE, min.coerceIn(0, 59))
         cal.set(Calendar.SECOND, 0)

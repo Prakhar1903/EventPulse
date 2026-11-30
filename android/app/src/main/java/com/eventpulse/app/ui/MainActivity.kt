@@ -86,26 +86,15 @@ class MainActivity : ComponentActivity() {
     private val discoverViewModel: DiscoverViewModel by viewModels()
     private val settingsViewModel: SettingsViewModel by viewModels()
 
+    private var activeTab by mutableStateOf(NavigationTab.SCHEDULE)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         AlarmScheduler.initNotificationChannels(this)
 
-        var initialTab = NavigationTab.SCHEDULE
-
-        if (intent?.action == Intent.ACTION_SEND) {
-            initialTab = NavigationTab.CAPTURE
-            if (intent.type?.startsWith("text/") == true) {
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
-                    captureViewModel.processSharedText(sharedText)
-                }
-            } else if (intent.type?.startsWith("image/") == true) {
-                (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { imageUri ->
-                    captureViewModel.processImageUri(this, imageUri)
-                }
-            }
-        }
+        handleShareIntent(intent)
 
         setContent {
             val themeMode by settingsViewModel.themeMode.collectAsState()
@@ -134,7 +123,8 @@ class MainActivity : ComponentActivity() {
 
             EventPulseTheme(darkTheme = darkTheme) {
                 MainContent(
-                    initialTab = initialTab,
+                    selectedTab = activeTab,
+                    onTabSelected = { activeTab = it },
                     scheduleViewModel = scheduleViewModel,
                     captureViewModel = captureViewModel,
                     discoverViewModel = discoverViewModel,
@@ -147,15 +137,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == Intent.ACTION_SEND) {
-            if (intent.type?.startsWith("text/") == true) {
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
-                    captureViewModel.processSharedText(sharedText)
-                }
-            } else if (intent.type?.startsWith("image/") == true) {
-                (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { imageUri ->
-                    captureViewModel.processImageUri(this, imageUri)
-                }
+        handleShareIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleShareIntent(incomingIntent: Intent?) {
+        if (incomingIntent?.action != Intent.ACTION_SEND) return
+        activeTab = NavigationTab.CAPTURE
+        if (incomingIntent.type?.startsWith("text/") == true) {
+            incomingIntent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
+                captureViewModel.processSharedText(sharedText)
+            }
+        } else if (incomingIntent.type?.startsWith("image/") == true) {
+            (incomingIntent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { imageUri ->
+                captureViewModel.processImageUri(this, imageUri)
             }
         }
     }
@@ -163,13 +158,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainContent(
-    initialTab: NavigationTab,
+    selectedTab: NavigationTab,
+    onTabSelected: (NavigationTab) -> Unit,
     scheduleViewModel: ScheduleViewModel,
     captureViewModel: CaptureViewModel,
     discoverViewModel: DiscoverViewModel,
     settingsViewModel: SettingsViewModel
 ) {
-    var selectedTab by remember { mutableStateOf(initialTab) }
 
     Scaffold(
         topBar = {
@@ -190,7 +185,7 @@ fun MainContent(
                         val isSelected = selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
-                            onClick = { selectedTab = tab },
+                            onClick = { onTabSelected(tab) },
                             icon = {
                                 Icon(
                                     imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
@@ -232,8 +227,8 @@ fun MainContent(
                 when (targetTab) {
                     NavigationTab.SCHEDULE -> ScheduleScreen(
                         viewModel = scheduleViewModel,
-                        onNavigateToCapture = { selectedTab = NavigationTab.CAPTURE },
-                        onNavigateToDiscover = { selectedTab = NavigationTab.DISCOVER }
+                        onNavigateToCapture = { onTabSelected(NavigationTab.CAPTURE) },
+                        onNavigateToDiscover = { onTabSelected(NavigationTab.DISCOVER) }
                     )
                     NavigationTab.CAPTURE -> CaptureScreen(viewModel = captureViewModel)
                     NavigationTab.DISCOVER -> DiscoverScreen(viewModel = discoverViewModel)

@@ -51,6 +51,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,9 +75,9 @@ fun DiscoverScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val selectedTags by viewModel.selectedTags.collectAsState()
-    var searchQuery by remember { mutableStateOf("") }
-    var showTopics by remember { mutableStateOf(false) }
-    val trackedEventIds = remember { mutableStateOf(setOf<String>()) }
+    val trackedEventIds by viewModel.trackedEventIds.collectAsState()
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showTopics by rememberSaveable { mutableStateOf(false) }
 
     val availableTags = listOf(
         "AI/ML", "Web Dev", "Mobile", "Cloud",
@@ -91,7 +92,7 @@ fun DiscoverScreen(
         "contest" to "Contests",
         "career_fair" to "Career Fairs"
     )
-    var selectedCategory by remember { mutableStateOf("all") }
+    var selectedCategory by rememberSaveable { mutableStateOf("all") }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -272,13 +273,12 @@ fun DiscoverScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filteredEvents, key = { it.id }) { item ->
-                                val isTracked = trackedEventIds.value.contains(item.id)
+                                val isTracked = trackedEventIds.contains(item.id)
                                 DiscoverEventCard(
                                     event = item,
                                     isTracked = isTracked,
                                     onAddToSchedule = {
                                         viewModel.addDiscoverEventToSchedule(item)
-                                        trackedEventIds.value = trackedEventIds.value + item.id
                                     },
                                     onOpenUrl = {
                                         item.applyUrl?.let { url ->
@@ -302,7 +302,10 @@ fun DiscoverScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(text = state.message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                            OutlinedButton(onClick = { viewModel.loadEvents() }, shape = RoundedCornerShape(10.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.loadEvents(if (selectedCategory == "all") null else selectedCategory) },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
                                 Text("Retry", fontSize = 13.sp)
                             }
                         }

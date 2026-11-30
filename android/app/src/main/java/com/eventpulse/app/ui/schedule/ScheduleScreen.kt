@@ -83,6 +83,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,7 +146,7 @@ fun isPlacementDrive(event: EventEntity): Boolean {
 fun isSameDay(t1: Long, t2: Long): Boolean = DateTimeUtils.isSameDay(t1, t2)
 fun isToday(timestamp: Long): Boolean = DateTimeUtils.isToday(timestamp)
 fun isTomorrow(timestamp: Long): Boolean = DateTimeUtils.isTomorrow(timestamp)
-fun isThisWeek(timestamp: Long): Boolean = DateTimeUtils.isThisWeek(timestamp)
+fun isThisWeek(timestamp: Long, now: Long = System.currentTimeMillis()): Boolean = DateTimeUtils.isThisWeek(timestamp, now)
 fun getDayKey(timestamp: Long): String = DateTimeUtils.getDayKey(timestamp)
 fun formatAlarmTime(deadlineTimestamp: Long, offsetMinutes: Int): String = DateTimeUtils.formatAlarmTime(deadlineTimestamp, offsetMinutes)
 
@@ -182,7 +183,9 @@ private fun resolveCustomAlarmMillis(deadlineTimestamp: Long, hour: Int, minute:
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
     }
-    if (calOnDeadline.timeInMillis > now) return calOnDeadline.timeInMillis
+    if (calOnDeadline.timeInMillis > now && calOnDeadline.timeInMillis <= deadlineTimestamp) {
+        return calOnDeadline.timeInMillis
+    }
 
     val calToday = Calendar.getInstance().apply {
         timeInMillis = now
@@ -241,9 +244,9 @@ fun ScheduleScreen(
     val drivesList = remember(events) { events.filter { isPlacementDrive(it) } }
     val eventsList = remember(events) { events.filter { !isPlacementDrive(it) } }
 
-    var selectedSection by remember { mutableStateOf(ScheduleSection.DRIVES) }
-    var selectedDateFilter by remember { mutableStateOf(DateFilterMode.TODAY) }
-    var selectedSpecificDateKey by remember { mutableStateOf<String?>(null) }
+    var selectedSection by rememberSaveable { mutableStateOf(ScheduleSection.DRIVES) }
+    var selectedDateFilter by rememberSaveable { mutableStateOf(DateFilterMode.TODAY) }
+    var selectedSpecificDateKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     var selectedDetailEventId by remember { mutableStateOf<String?>(null) }
     var clockPickerTargetItem by remember { mutableStateOf<EventEntity?>(null) }
@@ -258,11 +261,11 @@ fun ScheduleScreen(
         sectionPool.map { getDayKey(it.deadlineTimestamp) }.distinct()
     }
 
-    val filteredAndSortedItems = remember(sectionPool, selectedDateFilter, selectedSpecificDateKey, sortOption) {
+    val filteredAndSortedItems = remember(sectionPool, selectedDateFilter, selectedSpecificDateKey, sortOption, nowMillis) {
         val filtered = when (selectedDateFilter) {
-            DateFilterMode.TODAY -> sectionPool.filter { isToday(it.deadlineTimestamp) }
-            DateFilterMode.TOMORROW -> sectionPool.filter { isTomorrow(it.deadlineTimestamp) }
-            DateFilterMode.THIS_WEEK -> sectionPool.filter { isThisWeek(it.deadlineTimestamp) }
+            DateFilterMode.TODAY -> sectionPool.filter { DateTimeUtils.isSameDay(it.deadlineTimestamp, nowMillis) }
+            DateFilterMode.TOMORROW -> sectionPool.filter { DateTimeUtils.isSameDay(it.deadlineTimestamp, nowMillis + 86400000L) }
+            DateFilterMode.THIS_WEEK -> sectionPool.filter { isThisWeek(it.deadlineTimestamp, nowMillis) }
             DateFilterMode.SPECIFIC_DATE -> {
                 if (selectedSpecificDateKey != null) {
                     sectionPool.filter { getDayKey(it.deadlineTimestamp) == selectedSpecificDateKey }
@@ -490,10 +493,11 @@ fun SectionStatusStrip(
     }
 
     val hasClashes = remember(sectionPool) {
+        val active = sectionPool.filter { !it.isApplied }
         var clashFound = false
-        for (i in sectionPool.indices) {
-            for (j in i + 1 until sectionPool.size) {
-                if (kotlin.math.abs(sectionPool[i].deadlineTimestamp - sectionPool[j].deadlineTimestamp) <= 3600_000L) {
+        for (i in active.indices) {
+            for (j in i + 1 until active.size) {
+                if (kotlin.math.abs(active[i].deadlineTimestamp - active[j].deadlineTimestamp) <= 3600_000L) {
                     clashFound = true
                     break
                 }
@@ -1298,7 +1302,11 @@ fun DeadlineCard(
                                 putExtra(CalendarContract.Events.EVENT_LOCATION, item.venue)
                             }
                         }
-                        context.startActivity(calendarIntent)
+                        try {
+                            context.startActivity(calendarIntent)
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "No calendar app available", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     modifier = Modifier.size(38.dp),
                     shape = RoundedCornerShape(9.dp),

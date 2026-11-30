@@ -39,4 +39,15 @@ class ShareAndSortUtilsTest {
         val sorted = ScheduleSortUtils.sortEvents(listOf(e1, e2, e3), ScheduleSortOption.HIGHEST_CTC)
         assertEquals(listOf("2", "1", "3"), sorted.map { it.id })
     }
+
+    @Test
+    fun testSortUtils_ignoresNonCtcPrizeStringsAndWordSubstrings() {
+        val now = System.currentTimeMillis()
+        val job = EventEntity("1", "Role A", "Org", "placement", now + 20000L, "Later", packageInfo = "₹32 LPA")
+        val hackathon = EventEntity("2", "Hack", "Org", "hackathon", now + 10000L, "Soon", packageInfo = "$5,000 Prize Pool")
+        val deploymentNote = EventEntity("3", "Workshop", "Org", "workshop", now + 30000L, "Later", packageInfo = "Deployment Certificate")
+
+        val sorted = ScheduleSortUtils.sortEvents(listOf(hackathon, deploymentNote, job), ScheduleSortOption.HIGHEST_CTC)
+        assertEquals(listOf("1", "2", "3"), sorted.map { it.id })
+    }
 }

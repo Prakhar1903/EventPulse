@@ -38,6 +38,7 @@ object ShareUtils {
 
 object ScheduleSortUtils {
     private val NUMBER_PATTERN = Pattern.compile("""(\d+(?:\.\d+)?)""")
+    private val PER_MONTH_WORD_PATTERN = Pattern.compile("""(?:/\s*month|\bper\s+month\b|\bpm\b)""")
 
     /**
      * Converts package strings (e.g. "₹32 LPA", "12.5 LPA", "₹45,000/month") into comparable
@@ -46,15 +47,34 @@ object ScheduleSortUtils {
     fun parseCtcNumeric(packageInfo: String?): Double {
         if (packageInfo.isNullOrBlank()) return -1.0
         val clean = packageInfo.replace(",", "").lowercase(Locale.ENGLISH)
+
+        val isMonthly = PER_MONTH_WORD_PATTERN.matcher(clean).find()
+        val hasIndianCompUnit = clean.contains("cr") ||
+            clean.contains("lpa") ||
+            clean.contains("l.p.a") ||
+            clean.contains("lakh") ||
+            clean.contains("lac") ||
+            clean.contains("₹") ||
+            clean.contains("rs") ||
+            clean.contains("inr") ||
+            clean.contains("ctc") ||
+            isMonthly
+
+        // Ignore non-compensation strings such as "$5,000 Prize Pool" or "Certificate"
+        if (!hasIndianCompUnit) return -1.0
+
+        val numbers = mutableListOf<Double>()
         val matcher = NUMBER_PATTERN.matcher(clean)
-        if (!matcher.find()) return -1.0
-        val baseValue = matcher.group(1)?.toDoubleOrNull() ?: return -1.0
+        while (matcher.find()) {
+            matcher.group(1)?.toDoubleOrNull()?.let { numbers.add(it) }
+        }
+        val baseValue = numbers.maxOrNull() ?: return -1.0
 
         return when {
             clean.contains("cr") -> baseValue * 100.0
             clean.contains("lpa") || clean.contains("l.p.a") || clean.contains("lakh") || clean.contains("lac") -> baseValue
             clean.contains("k/month") || clean.contains("k /month") -> (baseValue * 12.0) / 100.0
-            clean.contains("/month") || clean.contains("per month") || clean.contains("pm") -> (baseValue * 12.0) / 100_000.0
+            isMonthly -> (baseValue * 12.0) / 100_000.0
             baseValue >= 100_000 -> baseValue / 100_000.0
             else -> baseValue
         }

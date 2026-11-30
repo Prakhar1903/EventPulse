@@ -18,6 +18,9 @@ interface EventDao {
     @Query("SELECT * FROM events ORDER BY deadlineTimestamp ASC")
     fun getAllEvents(): Flow<List<EventEntity>>
 
+    @Query("SELECT * FROM events WHERE status = 'scheduled' ORDER BY deadlineTimestamp ASC")
+    fun getScheduledEvents(): Flow<List<EventEntity>>
+
     @Query("SELECT * FROM events WHERE status = 'scheduled' AND deadlineTimestamp > :now ORDER BY deadlineTimestamp ASC")
     fun getActiveUpcomingEvents(now: Long): Flow<List<EventEntity>>
 
@@ -44,6 +47,7 @@ interface EventDao {
         SELECT * FROM events 
         WHERE id != :excludeId 
         AND status = 'scheduled' 
+        AND isApplied = 0
         AND deadlineTimestamp BETWEEN :windowStart AND :windowEnd
     """)
     suspend fun findClashingEvents(windowStart: Long, windowEnd: Long, excludeId: String = ""): List<EventEntity>
@@ -66,6 +70,9 @@ interface EventDao {
 
     @Query("UPDATE custom_alarms SET isDismissed = 1 WHERE id = :alarmId")
     suspend fun dismissAlarm(alarmId: String)
+
+    @Query("UPDATE custom_alarms SET isDismissed = 1 WHERE eventId = :eventId")
+    suspend fun dismissAlarmsForEvent(eventId: String)
 }
 
 @Dao

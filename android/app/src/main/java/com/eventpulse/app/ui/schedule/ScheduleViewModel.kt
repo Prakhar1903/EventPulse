@@ -11,10 +11,13 @@ import com.eventpulse.app.data.repository.EventRepository
 import com.eventpulse.app.util.ScheduleSortOption
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -59,12 +62,23 @@ class ScheduleViewModel @Inject constructor(
         _studentProfile.value = StudentProfilePrefs.load(context)
     }
 
-    val upcomingEvents: StateFlow<List<EventEntity>> = repository.getUpcomingEvents()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    private val nowTickerFlow = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(30_000L)
+        }
+    }
+
+    val upcomingEvents: StateFlow<List<EventEntity>> = combine(
+        repository.getScheduledEvents(),
+        nowTickerFlow
+    ) { scheduledEvents, now ->
+        scheduledEvents.filter { it.deadlineTimestamp > now }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
 
     val customAlarmsByEvent: StateFlow<Map<String, CustomAlarmEntity>> = repository.getCustomAlarmsFlow()
         .map { alarms ->

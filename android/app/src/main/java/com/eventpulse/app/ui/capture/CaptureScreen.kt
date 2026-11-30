@@ -55,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,7 +88,15 @@ fun CaptureScreen(
     val isDark = LocalDarkTheme.current
     val clipboardManager = LocalClipboardManager.current
     val uiState by viewModel.uiState.collectAsState()
+    val feedbackStatus by viewModel.feedbackStatus.collectAsState()
     var inputText by remember { mutableStateOf("") }
+
+    LaunchedEffect(feedbackStatus) {
+        feedbackStatus?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.clearFeedbackStatus()
+        }
+    }
     var showReportDialog by remember { mutableStateOf(false) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var samplesExpanded by remember { mutableStateOf(false) }
@@ -483,7 +492,7 @@ fun CaptureScreen(
                                     tint = SemanticPillColors.safeContent(isDark)
                                 )
                                 Text(
-                                    text = "Cutoff: ${DateTimeUtils.formatDiscoverDate(extracted.registrationDeadlineIso)}",
+                                    text = "Cutoff: ${DateTimeUtils.formatIsoDeadlineDisplay(extracted.registrationDeadlineIso)}",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SemanticPillColors.safeContent(isDark)

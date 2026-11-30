@@ -31,7 +31,7 @@ class AlarmReceiver : BroadcastReceiver() {
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (action == ACTION_MARK_APPLIED && eventId.isNotBlank()) {
-            val notifId = intent.getIntExtra("NOTIF_ID", (abs(eventId.hashCode()) % 100000) + 5000)
+            val notifId = intent.getIntExtra("NOTIF_ID", AlarmScheduler.notificationIdForEvent(eventId) + 5000)
             notificationManager.cancel(notifId)
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
@@ -50,13 +50,31 @@ class AlarmReceiver : BroadcastReceiver() {
 
         // Handle inline actions
         if (action == ACTION_DISMISS) {
-            notificationManager.cancel(abs(eventId.hashCode()) % 100000)
+            notificationManager.cancel(AlarmScheduler.notificationIdForEvent(eventId))
+            val customAlarmId = intent.getStringExtra("CUSTOM_ALARM_ID") ?: ""
+            val stage = intent.getIntExtra("ALARM_STAGE", 1)
+            if (eventId.isNotBlank()) {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val entryPoint = EntryPointAccessors.fromApplication(
+                            context.applicationContext,
+                            NotificationListenerEntryPoint::class.java
+                        )
+                        entryPoint.eventRepository().dismissSingleAlarm(eventId, customAlarmId, stage)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
             return
         }
 
         if (action == ACTION_SNOOZE) {
-            notificationManager.cancel(abs(eventId.hashCode()) % 100000)
-            // In a real app, reschedule for 10 minutes later
+            notificationManager.cancel(AlarmScheduler.notificationIdForEvent(eventId))
+            if (eventId.isNotBlank()) {
+                AlarmScheduler.scheduleSnoozeAlarm(context.applicationContext, intent, delayMinutes = 10)
+            }
             return
         }
 
@@ -91,7 +109,7 @@ class AlarmReceiver : BroadcastReceiver() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
 
-        val notifId = abs(eventId.hashCode()) % 100000
+        val notifId = AlarmScheduler.notificationIdForEvent(eventId)
         val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
             notifId + stage * 10,
@@ -103,6 +121,8 @@ class AlarmReceiver : BroadcastReceiver() {
         val dismissIntent = Intent(context, AlarmReceiver::class.java).apply {
             this.action = ACTION_DISMISS
             putExtra("EVENT_ID", eventId)
+            putExtra("ALARM_STAGE", stage)
+            putExtra("CUSTOM_ALARM_ID", customAlarmId)
         }
         val dismissPendingIntent = PendingIntent.getBroadcast(
             context,
@@ -115,6 +135,13 @@ class AlarmReceiver : BroadcastReceiver() {
         val snoozeIntent = Intent(context, AlarmReceiver::class.java).apply {
             this.action = ACTION_SNOOZE
             putExtra("EVENT_ID", eventId)
+            putExtra("EVENT_TITLE", eventTitle)
+            putExtra("DEADLINE_FORMATTED", deadlineFormatted)
+            putExtra("PACKAGE_INFO", packageInfo)
+            putExtra("RAW_TEXT", rawText)
+            putExtra("ALARM_STAGE", stage)
+            putExtra("CUSTOM_ALARM_ID", customAlarmId)
+            putExtra("APPLY_URL", applyUrl)
         }
         val snoozePendingIntent = PendingIntent.getBroadcast(
             context,

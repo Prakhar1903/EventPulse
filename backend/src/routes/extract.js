@@ -5,14 +5,18 @@ import { extractEventDetails } from '../services/aiExtractor.js';
 export const extractRouter = Router();
 
 const extractSchema = z.object({
-  rawText: z.string().optional().default(''),
-  imageBase64: z.string().optional(),
-  imageMimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).default('image/jpeg'),
+  rawText: z.string().nullable().optional().transform((v) => v ?? ''),
+  imageBase64: z.string().nullable().optional(),
+  imageMimeType: z
+    .enum(['image/jpeg', 'image/png', 'image/webp'])
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 'image/jpeg'),
   sourceType: z.enum(['notification', 'poster', 'paste']).default('paste'),
-  currentIsoTime: z.string().optional(),
-  timezone: z.string().default('Asia/Kolkata')
+  currentIsoTime: z.string().nullable().optional(),
+  timezone: z.string().nullable().optional().transform((v) => (v && v.trim()) ? v : 'Asia/Kolkata')
 }).refine(
-  (data) => data.rawText.trim().length > 0 || (data.imageBase64 && data.imageBase64.trim().length > 0),
+  (data) => data.rawText.trim().length > 0 || (typeof data.imageBase64 === 'string' && data.imageBase64.trim().length > 0),
   { message: 'Either rawText or imageBase64 must be provided' }
 );
 

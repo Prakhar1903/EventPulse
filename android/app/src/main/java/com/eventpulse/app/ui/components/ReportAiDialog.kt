@@ -43,6 +43,7 @@ fun ReportAiDialog(
         "wrong_company" to "Wrong company or organizer",
         "missed_link" to "Missing or broken portal link",
         "wrong_event_type" to "Wrong category",
+        "not_an_event" to "Not an event or deadline",
         "other" to "Other issue"
     )
 

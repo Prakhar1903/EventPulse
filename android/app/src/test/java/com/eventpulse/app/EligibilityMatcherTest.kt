@@ -92,4 +92,24 @@ class EligibilityMatcherTest {
         )
         assertTrue(verdict is EligibilityVerdict.CheckNeeded)
     }
+
+    @Test
+    fun testMissingCgpaAgainstCgpaRule_returnsCheckNeeded() {
+        val profile = StudentProfile(branch = "CSE", cgpa = null, graduationYear = 2026)
+        val verdict = EligibilityMatcher.evaluate(
+            sampleDrive("B.Tech CSE 2026 • 8.0+ CGPA"),
+            profile
+        )
+        assertTrue(verdict is EligibilityVerdict.CheckNeeded)
+    }
+
+    @Test
+    fun testAiDsOnlyDrive_rejectsMechBranch() {
+        val profile = StudentProfile(branch = "MECH", cgpa = 8.5f, graduationYear = 2026)
+        val verdict = EligibilityMatcher.evaluate(
+            sampleDrive("B.Tech AI/DS 2026"),
+            profile
+        )
+        assertTrue(verdict is EligibilityVerdict.CheckNeeded)
+    }
 }
