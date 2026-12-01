@@ -105,7 +105,7 @@ Health check: `GET http://localhost:3000/api/v1/health`
 
 ### 2. Android App
 
-Debug builds default `BuildConfig.BASE_URL` to `http://10.0.2.2:3000/api/v1/` (Android Emulator) and can be overridden for physical devices in gitignored `android/local.properties` (`DEBUG_BASE_URL=http://<LAN_IP>:3000/api/v1/`). Release builds point to `https://eventpulse-api.onrender.com/api/v1/`.
+Debug builds default `BuildConfig.BASE_URL` to `http://10.0.2.2:3000/api/v1/` (Android Emulator) and can be overridden for physical devices in gitignored `android/local.properties` (`DEBUG_BASE_URL=https://...`). Release builds point to `https://eventpulse-backend-8o5p.onrender.com/api/v1/`.
 
 ```bash
 cd android

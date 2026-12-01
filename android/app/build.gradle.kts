@@ -41,7 +41,7 @@ android {
             isDebuggable = true
         }
         release {
-            buildConfigField("String", "BASE_URL", "\"https://eventpulse-api.onrender.com/api/v1/\"")
+            buildConfigField("String", "BASE_URL", "\"https://eventpulse-backend-8o5p.onrender.com/api/v1/\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

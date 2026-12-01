@@ -11,7 +11,7 @@
       "description": "Development (Android emulator → localhost)"
     },
     {
-      "url": "https://eventpulse-api.onrender.com/api/v1",
+      "url": "https://eventpulse-backend-8o5p.onrender.com/api/v1",
       "description": "Production (Render)"
     }
   ],

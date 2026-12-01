@@ -15,7 +15,7 @@
 | **Full Description** | EventPulse ensures university students never miss critical opportunities. Capture hackathon registrations, campus placement drives, workshop deadlines, and assignment cutoffs with smart reminders.<br><br>Features:<br>• Automatic Notification & Share Sheet Capture: Share event flyers or notices from messaging apps directly into EventPulse.<br>• On-Device ML Kit OCR: Fast text recognition right on your phone without uploading your personal images.<br>• Gemini AI Date & Deadline Extraction: Resolves relative times ("this Friday 5 PM", "tomorrow midnight") into exact reminders.<br>• Dual-Stage Loud Alarms: Rings 2 hours and 1 hour before deadlines with lockscreen full-screen alarm ringing.<br>• Schedule Clash Warning: Detects conflicting deadlines within a 60-minute window.<br>• Google Calendar Integration: Add any event to your personal Google Calendar in 1 tap without requiring calendar permissions.<br>• 100% Privacy Safeguard: Filters out all OTPs and banking alerts on-device before any processing. |
 | **Category** | Productivity |
 | **Content Rating** | Everyone (PEGI 3 / ESRB Everyone) |
-| **Privacy Policy URL** | `https://eventpulse-api.onrender.com/api/v1/privacy` |
+| **Privacy Policy URL** | `https://eventpulse-backend-8o5p.onrender.com/api/v1/privacy` |
 | **Support Email** | `support@eventpulse.app` |
 
 ---
