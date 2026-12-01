@@ -12,6 +12,5 @@
 - Guard `USE_FULL_SCREEN_INTENT` with `canUseFullScreenIntent()` and always provide a rich heads-up notification fallback with Snooze/Cancel action buttons.
 - NotificationListenerService MUST filter strictly by user-selected apps on-device, drop OTP/banking messages locally via regex, and remain 100% optional.
 - NO mandatory login wall in v1.
-- NEVER hardcode API keys or ngrok URLs in `android/`. Split `BuildConfig.BASE_URL` between debug (`http://10.0.2.2:3000/api/v1/`) and release (Render HTTPS URL).
 - Every AI-extracted event review card MUST include a "Report AI Issue" button wired to `POST /api/v1/feedback`.
 - Keep all DTOs strictly aligned with `docs/api-contract.json`.

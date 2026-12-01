@@ -25,11 +25,11 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:3000/api/v1/\"")
+            buildConfigField("String", "BASE_URL", "\"https://nonadjacent-unsurnamed-lizabeth.ngrok-free.dev/api/v1/\"")
             isDebuggable = true
         }
         release {
-            buildConfigField("String", "BASE_URL", "\"https://eventpulse-api.onrender.com/api/v1/\"")
+            buildConfigField("String", "BASE_URL", "\"https://nonadjacent-unsurnamed-lizabeth.ngrok-free.dev/api/v1/\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
