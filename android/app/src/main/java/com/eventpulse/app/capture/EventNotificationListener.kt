@@ -48,8 +48,19 @@ object NotificationTextHelper {
         """(?i)\b(?:otp|one[- ]time[- ]password|verification code|secret code|bank|debited|credited|account\s+no|acct|balance\s+is|atm\s+withdrawal|upi\s+ref)\b"""
     )
 
+    // Only trigger notification alarms for placement drives, registered drives, and internships
+    private val DRIVE_INTERNSHIP_PATTERN: Pattern = Pattern.compile(
+        """(?i)\b(?:registered\s+drive|campus\s+drive|placement\s+drive|drive|internships?|interns?|placement|recruitment|hiring|career\s+fair)\b"""
+    )
+
     fun isSensitiveContent(combinedText: String): Boolean {
         return SENSITIVE_EXCLUSION_PATTERN.matcher(combinedText).find()
+    }
+
+    fun isDriveOrInternshipNotice(title: String, body: String): Boolean {
+        val combined = "$title\n$body".trim()
+        if (combined.isEmpty()) return false
+        return DRIVE_INTERNSHIP_PATTERN.matcher(combined).find()
     }
 
     fun combineParts(
@@ -128,18 +139,24 @@ class EventNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 4. Debounce identical notifications within 30 seconds
+        // 3b. Only create alarms for Drive / Internship / Registered Drive notices
+        if (!NotificationTextHelper.isDriveOrInternshipNotice(title, fullText)) {
+            Log.d(TAG, "Ignoring non-drive/non-internship notification: $title")
+            return
+        }
+
+        // 4. Debounce identical notifications within 5 minutes
         val contentHash = "$pkg|$title|$fullText".hashCode().toString()
         val now = System.currentTimeMillis()
         val lastSeen = processedHashes[contentHash]
-        if (lastSeen != null && (now - lastSeen) < 30_000L) {
+        if (lastSeen != null && (now - lastSeen) < 300_000L) {
             Log.d(TAG, "Debounced duplicate notification from $pkg")
             return
         }
         processedHashes[contentHash] = now
 
         if (processedHashes.size > 200) {
-            val threshold = now - 120_000L
+            val threshold = now - 300_000L
             processedHashes.entries.removeIf { it.value < threshold }
         }
 
@@ -191,14 +208,25 @@ class EventNotificationListener : NotificationListenerService() {
                         extractedVia = "offline_regex"
                     )
 
-                    repository.saveEventAndScheduleAlarms(
-                        event = entity,
+                    when (val result = repository.saveOrMergeNotificationEvent(
+                        incoming = entity,
                         stage1Minutes = stage1Minutes,
                         stage2Minutes = stage2Minutes
-                    )
-                    savedEntity = entity
-                    postTrackedConfirmation(entity)
-                    Log.d(TAG, "Stage-1 offline parsed & alarms scheduled: ${entity.title}")
+                    )) {
+                        is EventRepository.NotificationSaveResult.Created -> {
+                            savedEntity = result.entity
+                            postTrackedConfirmation(result.entity)
+                            Log.d(TAG, "Stage-1 offline parsed & alarms scheduled: ${result.entity.title}")
+                        }
+                        is EventRepository.NotificationSaveResult.Merged -> {
+                            savedEntity = result.entity
+                            Log.d(TAG, "Stage-1 deduplicated into existing event: ${result.entity.title}")
+                        }
+                        is EventRepository.NotificationSaveResult.SkippedApplied -> {
+                            Log.d(TAG, "Stage-1 skipped duplicate for already-applied event: ${result.entity.title}")
+                            return@launch
+                        }
+                    }
                 }
 
                 // Stage-2: Online / Backend Extraction Enhancement (and fallback if Stage-1 missed phrasing)
@@ -220,13 +248,22 @@ class EventNotificationListener : NotificationListenerService() {
                             deadlineMillis = deadlineMillis,
                             rawSnippet = combinedContent
                         )
-                        repository.saveEventAndScheduleAlarms(
-                            event = newEntity,
+                        when (val result = repository.saveOrMergeNotificationEvent(
+                            incoming = newEntity,
                             stage1Minutes = stage1Minutes,
                             stage2Minutes = stage2Minutes
-                        )
-                        postTrackedConfirmation(newEntity)
-                        Log.d(TAG, "Stage-2 extracted & alarms scheduled: ${newEntity.title}")
+                        )) {
+                            is EventRepository.NotificationSaveResult.Created -> {
+                                postTrackedConfirmation(result.entity)
+                                Log.d(TAG, "Stage-2 extracted & alarms scheduled: ${result.entity.title}")
+                            }
+                            is EventRepository.NotificationSaveResult.Merged -> {
+                                Log.d(TAG, "Stage-2 deduplicated into existing event: ${result.entity.title}")
+                            }
+                            is EventRepository.NotificationSaveResult.SkippedApplied -> {
+                                Log.d(TAG, "Stage-2 skipped duplicate for already-applied event: ${result.entity.title}")
+                            }
+                        }
                     } else if (aiData.confidence > 0.85f) {
                         val updatedDeadline = aiDeadlineMillis?.takeIf { it > now } ?: savedEntity.deadlineTimestamp
                         val deadlineChanged = updatedDeadline != savedEntity.deadlineTimestamp

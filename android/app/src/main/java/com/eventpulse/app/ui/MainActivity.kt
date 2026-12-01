@@ -1,12 +1,17 @@
 package com.eventpulse.app.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -29,9 +34,11 @@ import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.eventpulse.app.alarm.AlarmScheduler
+import java.io.File
 import com.eventpulse.app.ui.capture.CaptureScreen
 import com.eventpulse.app.ui.capture.CaptureViewModel
 import com.eventpulse.app.ui.discover.DiscoverScreen
@@ -170,10 +181,65 @@ fun MainContent(
     settingsViewModel: SettingsViewModel
 ) {
     var selectedTab by remember { mutableStateOf(initialTab) }
+    val context = LocalContext.current
+    var quickCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val quickTakePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        if (success) {
+            quickCameraUri?.let { uri ->
+                captureViewModel.processImageUri(context, uri)
+                selectedTab = NavigationTab.CAPTURE
+            }
+        }
+    }
+
+    fun launchQuickCamera() {
+        try {
+            val photoFile = File(context.cacheDir, "quick_capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+            quickCameraUri = uri
+            quickTakePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Unable to open camera", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val quickCameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            launchQuickCamera()
+        } else {
+            Toast.makeText(context, "Camera permission is required to scan posters", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Scaffold(
         topBar = {
             TopBrandingBar()
+        },
+        floatingActionButton = {
+            if (selectedTab != NavigationTab.CAPTURE) {
+                FloatingActionButton(
+                    onClick = {
+                        val permission = Manifest.permission.CAMERA
+                        if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+                            launchQuickCamera()
+                        } else {
+                            quickCameraPermissionLauncher.launch(permission)
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CameraAlt,
+                        contentDescription = "Quick Scan Poster"
+                    )
+                }
+            }
         },
         bottomBar = {
             Column {

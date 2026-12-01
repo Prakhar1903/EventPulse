@@ -18,6 +18,9 @@ interface EventDao {
     @Query("SELECT * FROM events ORDER BY deadlineTimestamp ASC")
     fun getAllEvents(): Flow<List<EventEntity>>
 
+    @Query("SELECT * FROM events ORDER BY deadlineTimestamp ASC")
+    suspend fun getAllEventsList(): List<EventEntity>
+
     @Query("SELECT * FROM events WHERE status = 'scheduled' AND deadlineTimestamp > :now ORDER BY deadlineTimestamp ASC")
     fun getActiveUpcomingEvents(now: Long): Flow<List<EventEntity>>
 

@@ -12,6 +12,7 @@ import com.eventpulse.app.data.remote.EventPulseApiService
 import com.eventpulse.app.data.remote.ExtractRequest
 import com.eventpulse.app.data.remote.ExtractedEventDto
 import com.eventpulse.app.data.remote.FeedbackRequest
+import com.eventpulse.app.util.EventDeduplicator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -135,6 +136,62 @@ class EventRepository @Inject constructor(
             windowEnd = targetDeadlineMillis + window,
             excludeId = excludeEventId
         )
+    }
+
+    sealed class NotificationSaveResult {
+        data class Created(val entity: EventEntity) : NotificationSaveResult()
+        data class Merged(val entity: EventEntity) : NotificationSaveResult()
+        data class SkippedApplied(val entity: EventEntity) : NotificationSaveResult()
+    }
+
+    suspend fun saveOrMergeNotificationEvent(
+        incoming: EventEntity,
+        stage1Minutes: Int = 120,
+        stage2Minutes: Int = 60
+    ): NotificationSaveResult {
+        val existing = EventDeduplicator.findDuplicate(incoming, eventDao.getAllEventsList())
+            ?: run {
+                saveEventAndScheduleAlarms(incoming, stage1Minutes, stage2Minutes)
+                return NotificationSaveResult.Created(incoming)
+            }
+
+        if (existing.isApplied) {
+            return NotificationSaveResult.SkippedApplied(existing)
+        }
+
+        val upgradeMetadata = incoming.confidence > existing.confidence
+        val updatedDeadline = if (upgradeMetadata && incoming.deadlineTimestamp > System.currentTimeMillis()) {
+            incoming.deadlineTimestamp
+        } else {
+            existing.deadlineTimestamp
+        }
+        val deadlineChanged = updatedDeadline != existing.deadlineTimestamp
+
+        val merged = existing.copy(
+            title = if (upgradeMetadata) incoming.title else existing.title,
+            organizer = if (upgradeMetadata) incoming.organizer else existing.organizer,
+            eventType = if (upgradeMetadata) incoming.eventType else existing.eventType,
+            deadlineTimestamp = updatedDeadline,
+            deadlineFormatted = if (deadlineChanged) incoming.deadlineFormatted else existing.deadlineFormatted,
+            registrationDeadlineIso = if (deadlineChanged) incoming.registrationDeadlineIso else existing.registrationDeadlineIso,
+            eventStartIso = existing.eventStartIso ?: incoming.eventStartIso,
+            eventEndIso = existing.eventEndIso ?: incoming.eventEndIso,
+            venue = existing.venue ?: incoming.venue,
+            applyUrl = existing.applyUrl ?: incoming.applyUrl,
+            eligibility = existing.eligibility ?: incoming.eligibility,
+            packageInfo = existing.packageInfo ?: incoming.packageInfo,
+            tags = existing.tags?.takeIf { it.isNotBlank() } ?: incoming.tags,
+            confidence = maxOf(existing.confidence, incoming.confidence),
+            extractedVia = if (upgradeMetadata) incoming.extractedVia else existing.extractedVia
+        )
+
+        updateEventAndReschedule(
+            updatedEvent = merged,
+            deadlineChanged = deadlineChanged,
+            stage1Minutes = stage1Minutes,
+            stage2Minutes = stage2Minutes
+        )
+        return NotificationSaveResult.Merged(merged)
     }
 
     suspend fun saveEventAndScheduleAlarms(

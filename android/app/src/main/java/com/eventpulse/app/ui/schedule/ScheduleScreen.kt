@@ -135,9 +135,15 @@ fun isPlacementDrive(event: EventEntity): Boolean {
     val isExplicitTechEvent = type in listOf("workshop", "hackathon", "contest", "competition", "webinar", "meetup", "seminar", "club_activity")
     if (isExplicitTechEvent) return false
 
+    val titleLower = event.title.lowercase()
+    val hasDriveKeywordInTitle = Regex("""\b(?:registered\s+drive|campus\s+drive|placement\s+drive|drive|internships?|placement|recruitment|hiring)\b""")
+        .containsMatchIn(titleLower)
+
     return type in listOf("placement", "career_fair", "job", "internship", "campus_drive") ||
+        hasDriveKeywordInTitle ||
         event.tags?.contains("Placement", ignoreCase = true) == true ||
         event.tags?.contains("Drive", ignoreCase = true) == true ||
+        event.tags?.contains("Internship", ignoreCase = true) == true ||
         event.tags?.contains("Recruitment", ignoreCase = true) == true ||
         !event.packageInfo.isNullOrBlank()
 }
@@ -298,7 +304,7 @@ fun ScheduleScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
