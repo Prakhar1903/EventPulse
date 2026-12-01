@@ -28,6 +28,12 @@ class ScheduleViewModel @Inject constructor(
 
     private val prefs = context.getSharedPreferences("eventpulse_settings", Context.MODE_PRIVATE)
 
+    init {
+        viewModelScope.launch {
+            repository.removeDuplicateEvents()
+        }
+    }
+
     private val _stage1OffsetMinutes = MutableStateFlow(prefs.getInt("stage1_offset", 120))
     val stage1OffsetMinutes: StateFlow<Int> = _stage1OffsetMinutes.asStateFlow()
 

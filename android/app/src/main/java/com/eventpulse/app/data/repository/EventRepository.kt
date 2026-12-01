@@ -16,6 +16,8 @@ import com.eventpulse.app.util.EventDeduplicator
 import com.eventpulse.app.widget.NextDeadlineWidgetProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
@@ -28,6 +30,8 @@ class EventRepository @Inject constructor(
     private val monitoredAppDao: MonitoredAppDao,
     private val apiService: EventPulseApiService
 ) {
+
+    private val upsertMutex = Mutex()
 
     fun getUpcomingEvents(): Flow<List<EventEntity>> {
         return eventDao.getActiveUpcomingEvents(System.currentTimeMillis())
@@ -151,15 +155,15 @@ class EventRepository @Inject constructor(
         incoming: EventEntity,
         stage1Minutes: Int = 120,
         stage2Minutes: Int = 60
-    ): NotificationSaveResult {
+    ): NotificationSaveResult = upsertMutex.withLock {
         val existing = EventDeduplicator.findDuplicate(incoming, eventDao.getAllEventsList())
             ?: run {
                 saveEventAndScheduleAlarms(incoming, stage1Minutes, stage2Minutes)
-                return NotificationSaveResult.Created(incoming)
+                return@withLock NotificationSaveResult.Created(incoming)
             }
 
         if (existing.isApplied) {
-            return NotificationSaveResult.SkippedApplied(existing)
+            return@withLock NotificationSaveResult.SkippedApplied(existing)
         }
 
         val upgradeMetadata = incoming.confidence > existing.confidence
@@ -194,7 +198,37 @@ class EventRepository @Inject constructor(
             stage1Minutes = stage1Minutes,
             stage2Minutes = stage2Minutes
         )
-        return NotificationSaveResult.Merged(merged)
+        return@withLock NotificationSaveResult.Merged(merged)
+    }
+
+    /**
+     * Cleans up any duplicate events already persisted from earlier notifications/builds,
+     * keeping the applied or highest-confidence earliest row and cancelling redundant alarms.
+     */
+    suspend fun removeDuplicateEvents() = upsertMutex.withLock {
+        val all = eventDao.getAllEventsList()
+            .sortedWith(
+                compareByDescending<EventEntity> { it.isApplied }
+                    .thenByDescending { it.confidence }
+                    .thenBy { it.createdAt }
+            )
+        val kept = mutableListOf<EventEntity>()
+        var removedCount = 0
+        for (candidate in all) {
+            val dup = EventDeduplicator.findDuplicate(candidate, kept)
+            if (dup != null) {
+                val alarms = eventDao.getAlarmsForEvent(candidate.id)
+                AlarmScheduler.cancelCutoffAlarms(context, candidate.id, alarms)
+                eventDao.deleteAlarmsForEvent(candidate.id)
+                eventDao.deleteEventById(candidate.id)
+                removedCount++
+            } else {
+                kept.add(candidate)
+            }
+        }
+        if (removedCount > 0) {
+            NextDeadlineWidgetProvider.refreshAll(context)
+        }
     }
 
     suspend fun saveEventAndScheduleAlarms(

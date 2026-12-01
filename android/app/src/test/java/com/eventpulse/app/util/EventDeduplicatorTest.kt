@@ -120,4 +120,26 @@ class EventDeduplicatorTest {
         val match = EventDeduplicator.findDuplicate(incoming, listOf(existing))
         assertNull(match)
     }
+
+    @Test
+    fun `matches repeated campus portal COMPETETIVE EVENT IBM notifications`() {
+        val existing = sampleEvent(
+            id = "ibm-1",
+            title = "COMPETETIVE EVENT - IBM",
+            organizer = "IBM",
+            eventType = "general",
+            deadlineTimestamp = 1_796_283_000_000L
+        )
+        val incoming = sampleEvent(
+            id = "ibm-2",
+            title = "COMPETETIVE EVENT - IBM",
+            organizer = "IBM",
+            eventType = "general",
+            deadlineTimestamp = 1_796_283_000_000L
+        )
+
+        val match = EventDeduplicator.findDuplicate(incoming, listOf(existing))
+        assertNotNull(match)
+        assertEquals("ibm-1", match?.id)
+    }
 }

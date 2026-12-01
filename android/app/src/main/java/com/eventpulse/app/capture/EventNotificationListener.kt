@@ -44,9 +44,9 @@ interface NotificationListenerEntryPoint {
 object NotificationTextHelper {
     private val GENERIC_SUMMARY_PATTERN = Pattern.compile("""^\d+\s+new\s+messages?$""", Pattern.CASE_INSENSITIVE)
 
-    // Local regex exclusion filter for OTP, 2FA, and financial/banking messages
+    // Local regex exclusion filter for OTP, 2FA, and financial/banking/payment receipt messages
     val SENSITIVE_EXCLUSION_PATTERN: Pattern = Pattern.compile(
-        """(?i)\b(?:otp|one[- ]time[- ]password|verification code|secret code|bank|debited|credited|account\s+no|acct|balance\s+is|atm\s+withdrawal|upi\s+ref)\b"""
+        """(?i)\b(?:otp|one[- ]time[- ]password|verification code|secret code|bank|debited|credited|account\s+no|acct|balance\s+is|atm\s+withdrawal|upi\s+ref|receipt\s+no|payment\s+(?:of|received|successful))\b"""
     )
 
     // Only trigger notification alarms for placement drives, registered drives, and internships
@@ -79,7 +79,11 @@ object NotificationTextHelper {
 
         val seen = LinkedHashSet<String>()
         fun addIfMeaningful(value: String?) {
-            val cleaned = value?.trim().orEmpty()
+            val cleaned = value
+                ?.replace(Regex("<[^>]+>"), " ")
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim()
+                .orEmpty()
             if (cleaned.isNotEmpty() && !GENERIC_SUMMARY_PATTERN.matcher(cleaned).matches()) {
                 seen.add(cleaned)
             }
