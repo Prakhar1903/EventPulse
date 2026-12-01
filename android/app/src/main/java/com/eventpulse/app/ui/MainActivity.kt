@@ -1,10 +1,15 @@
 package com.eventpulse.app.ui
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -14,6 +19,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.animation.doOnCancel
+import androidx.core.animation.doOnEnd
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,8 +56,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,17 +79,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import com.eventpulse.app.alarm.AlarmScheduler
 import java.io.File
+import com.eventpulse.app.ui.capture.CaptureQuickAction
 import com.eventpulse.app.ui.capture.CaptureScreen
 import com.eventpulse.app.ui.capture.CaptureViewModel
 import com.eventpulse.app.ui.discover.DiscoverScreen
 import com.eventpulse.app.ui.discover.DiscoverViewModel
+import com.eventpulse.app.ui.onboarding.OnboardingScreen
 import com.eventpulse.app.ui.schedule.ScheduleScreen
 import com.eventpulse.app.ui.schedule.ScheduleViewModel
 import com.eventpulse.app.ui.settings.SettingsScreen
@@ -99,6 +113,9 @@ enum class NavigationTab(
     SETTINGS("Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
+internal fun resolveInitialMainTab(hasShareIntent: Boolean): NavigationTab =
+    if (hasShareIntent) NavigationTab.CAPTURE else NavigationTab.SCHEDULE
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
@@ -109,19 +126,63 @@ class MainActivity : ComponentActivity() {
 
     private val pendingTabOverride = mutableStateOf<NavigationTab?>(null)
     private val pendingTabSignal = mutableIntStateOf(0)
+    private val pendingShareIntent = mutableStateOf(false)
+    private val pendingQuickAction = mutableStateOf<CaptureQuickAction?>(null)
+    private val pendingQuickActionSignal = mutableIntStateOf(0)
+
+    companion object {
+        const val ACTION_SCAN_POSTER = "com.eventpulse.app.action.SCAN_POSTER"
+        const val ACTION_PASTE_NOTICE = "com.eventpulse.app.action.PASTE_NOTICE"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        AlarmScheduler.initNotificationChannels(this)
-
-        var initialTab = NavigationTab.SCHEDULE
-        if (handleShareIntent(intent)) {
-            initialTab = NavigationTab.CAPTURE
+        splashScreen.setKeepOnScreenCondition {
+            !settingsViewModel.isInitialPrefsLoaded.value
         }
 
+        splashScreen.setOnExitAnimationListener { splashScreenView ->
+            val animators = mutableListOf<Animator>(
+                ObjectAnimator.ofFloat(splashScreenView.view, View.ALPHA, 1f, 0f)
+            )
+            val iconView = runCatching { splashScreenView.iconView }.getOrNull()
+            if (iconView != null) {
+                animators += ObjectAnimator.ofFloat(iconView, View.SCALE_X, 1f, 1.12f)
+                animators += ObjectAnimator.ofFloat(iconView, View.SCALE_Y, 1f, 1.12f)
+            }
+            AnimatorSet().apply {
+                playTogether(animators)
+                duration = 250L
+                interpolator = AccelerateDecelerateInterpolator()
+                doOnEnd {
+                    splashScreenView.remove()
+                    val isDarkNow = when (settingsViewModel.themeMode.value) {
+                        ThemeMode.SYSTEM -> (resources.configuration.uiMode and
+                            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                            android.content.res.Configuration.UI_MODE_NIGHT_YES
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.DARK -> true
+                    }
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !isDarkNow
+                        isAppearanceLightNavigationBars = !isDarkNow
+                    }
+                }
+                doOnCancel { splashScreenView.remove() }
+                start()
+            }
+        }
+
+        AlarmScheduler.initNotificationChannels(this)
+
+        handleIncomingIntent(intent, isNewIntent = false)
+
         setContent {
+            val isInitialPrefsLoaded by settingsViewModel.isInitialPrefsLoaded.collectAsState()
+            val hasCompletedOnboarding by settingsViewModel.hasCompletedOnboarding.collectAsState()
             val themeMode by settingsViewModel.themeMode.collectAsState()
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
@@ -129,8 +190,9 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
+            val view = LocalView.current
 
-            DisposableEffect(darkTheme) {
+            DisposableEffect(darkTheme, isInitialPrefsLoaded) {
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -143,19 +205,57 @@ class MainActivity : ComponentActivity() {
                         SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                     }
                 )
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
                 onDispose {}
             }
 
             EventPulseTheme(darkTheme = darkTheme) {
-                MainContent(
-                    initialTab = initialTab,
-                    overrideTab = pendingTabOverride.value,
-                    overrideSignal = pendingTabSignal.intValue,
-                    scheduleViewModel = scheduleViewModel,
-                    captureViewModel = captureViewModel,
-                    discoverViewModel = discoverViewModel,
-                    settingsViewModel = settingsViewModel
-                )
+                if (!isInitialPrefsLoaded) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {}
+                } else {
+                    AnimatedContent(
+                        targetState = hasCompletedOnboarding,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "OnboardingRootTransition"
+                    ) { onboarded ->
+                        if (!onboarded) {
+                            OnboardingScreen(
+                                settingsViewModel = settingsViewModel,
+                                hasPendingShare = pendingShareIntent.value,
+                                onFinishOnboarding = {
+                                    if (pendingShareIntent.value) {
+                                        pendingTabOverride.value = NavigationTab.CAPTURE
+                                        pendingTabSignal.intValue += 1
+                                    }
+                                }
+                            )
+                        } else {
+                            val resolvedInitialTab = remember {
+                                resolveInitialMainTab(pendingShareIntent.value).also {
+                                    pendingShareIntent.value = false
+                                }
+                            }
+                            MainContent(
+                                initialTab = resolvedInitialTab,
+                                overrideTab = pendingTabOverride.value,
+                                overrideSignal = pendingTabSignal.intValue,
+                                captureQuickAction = pendingQuickAction.value,
+                                captureQuickActionSignal = pendingQuickActionSignal.intValue,
+                                onConsumeCaptureQuickAction = { pendingQuickAction.value = null },
+                                scheduleViewModel = scheduleViewModel,
+                                captureViewModel = captureViewModel,
+                                discoverViewModel = discoverViewModel,
+                                settingsViewModel = settingsViewModel
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -163,9 +263,33 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent, isNewIntent = true)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?, isNewIntent: Boolean) {
+        val shortcutAction = when (intent?.action) {
+            ACTION_SCAN_POSTER -> CaptureQuickAction.SCAN_POSTER
+            ACTION_PASTE_NOTICE -> CaptureQuickAction.PASTE_NOTICE
+            else -> null
+        }
+
+        if (shortcutAction != null) {
+            pendingQuickAction.value = shortcutAction
+            pendingQuickActionSignal.intValue += 1
+            pendingShareIntent.value = true
+            if (isNewIntent) {
+                pendingTabOverride.value = NavigationTab.CAPTURE
+                pendingTabSignal.intValue += 1
+            }
+            return
+        }
+
         if (handleShareIntent(intent)) {
-            pendingTabOverride.value = NavigationTab.CAPTURE
-            pendingTabSignal.intValue += 1
+            pendingShareIntent.value = true
+            if (isNewIntent) {
+                pendingTabOverride.value = NavigationTab.CAPTURE
+                pendingTabSignal.intValue += 1
+            }
         }
     }
 
@@ -190,6 +314,9 @@ fun MainContent(
     initialTab: NavigationTab,
     overrideTab: NavigationTab?,
     overrideSignal: Int,
+    captureQuickAction: CaptureQuickAction?,
+    captureQuickActionSignal: Int,
+    onConsumeCaptureQuickAction: () -> Unit,
     scheduleViewModel: ScheduleViewModel,
     captureViewModel: CaptureViewModel,
     discoverViewModel: DiscoverViewModel,
@@ -333,10 +460,26 @@ fun MainContent(
                             initialDetailEventId = pendingDetailEventId,
                             onConsumeInitialDetailEvent = { pendingDetailEventId = null },
                             onNavigateToCapture = { selectedTab = NavigationTab.CAPTURE },
-                            onNavigateToDiscover = { selectedTab = NavigationTab.DISCOVER }
+                            onNavigateToDiscover = { selectedTab = NavigationTab.DISCOVER },
+                            onShowActionSnackbar = { msg, actionLabel, onAction ->
+                                coroutineScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val result = snackbarHostState.showSnackbar(
+                                        message = msg,
+                                        actionLabel = actionLabel,
+                                        duration = SnackbarDuration.Long
+                                    )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        onAction()
+                                    }
+                                }
+                            }
                         )
                         NavigationTab.CAPTURE -> CaptureScreen(
                             viewModel = captureViewModel,
+                            quickAction = captureQuickAction,
+                            quickActionSignal = captureQuickActionSignal,
+                            onConsumeQuickAction = onConsumeCaptureQuickAction,
                             onClashClick = { clash ->
                                 pendingDetailEventId = clash.id
                                 selectedTab = NavigationTab.SCHEDULE

@@ -76,9 +76,12 @@ class NextDeadlineWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val quickSnapPendingIntent = QuickScanWidgetProvider.createQuickSnapPendingIntent(context)
+
             for (widgetId in appWidgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_next_deadline)
                 views.setOnClickPendingIntent(R.id.widgetRoot, launchPendingIntent)
+                views.setOnClickPendingIntent(R.id.btnWidgetQuickCamera, quickSnapPendingIntent)
 
                 if (nextEvent != null) {
                     views.setTextViewText(R.id.tvWidgetTitle, nextEvent.title)

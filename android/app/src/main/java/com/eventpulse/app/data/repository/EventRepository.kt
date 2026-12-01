@@ -1,23 +1,36 @@
 package com.eventpulse.app.data.repository
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.util.Base64
 import com.eventpulse.app.alarm.AlarmScheduler
+import com.eventpulse.app.capture.DeadlineParser
+import com.eventpulse.app.capture.OfflineAiExtractionWorker
 import com.eventpulse.app.data.local.CustomAlarmEntity
 import com.eventpulse.app.data.local.EventDao
 import com.eventpulse.app.data.local.EventEntity
 import com.eventpulse.app.data.local.MonitoredAppDao
 import com.eventpulse.app.data.local.MonitoredAppEntity
+import com.eventpulse.app.data.local.PlacementStage
+import com.eventpulse.app.data.local.StudentProfilePrefs
 import com.eventpulse.app.data.remote.DiscoverEventDto
 import com.eventpulse.app.data.remote.EventPulseApiService
 import com.eventpulse.app.data.remote.ExtractRequest
 import com.eventpulse.app.data.remote.ExtractedEventDto
 import com.eventpulse.app.data.remote.FeedbackRequest
+import com.eventpulse.app.util.BackupRestoreSummary
+import com.eventpulse.app.util.DateTimeUtils
+import com.eventpulse.app.util.EventBackupSerializer
 import com.eventpulse.app.util.EventDeduplicator
+import com.eventpulse.app.util.EventPulseBackup
 import com.eventpulse.app.widget.NextDeadlineWidgetProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
@@ -31,17 +44,91 @@ class EventRepository @Inject constructor(
     private val apiService: EventPulseApiService
 ) {
 
+    data class DeletedEventSnapshot(
+        val event: EventEntity,
+        val alarms: List<CustomAlarmEntity>
+    )
+
+    enum class OfflineQueueResult {
+        COMPLETED,
+        RETRY_LATER
+    }
+
     private val upsertMutex = Mutex()
 
     fun getUpcomingEvents(): Flow<List<EventEntity>> {
         return eventDao.getActiveUpcomingEvents(System.currentTimeMillis())
     }
 
+    fun getArchivedEvents(): Flow<List<EventEntity>> {
+        return eventDao.getArchivedEvents(System.currentTimeMillis())
+    }
+
+    suspend fun autoArchiveExpiredEvents(now: Long = System.currentTimeMillis()): Int {
+        val archivedCount = eventDao.archivePastDeadlineEvents(now)
+        if (archivedCount > 0) {
+            NextDeadlineWidgetProvider.refreshAll(context)
+        }
+        return archivedCount
+    }
+
     suspend fun deleteEvent(id: String) {
+        deleteEventWithSnapshot(id)
+    }
+
+    suspend fun deleteEventWithSnapshot(id: String): DeletedEventSnapshot? {
+        val existing = eventDao.getEventById(id) ?: return null
         val alarms = eventDao.getAlarmsForEvent(id)
         AlarmScheduler.cancelCutoffAlarms(context, id, alarms)
         eventDao.deleteAlarmsForEvent(id)
         eventDao.deleteEventById(id)
+        deletePendingScanFile(existing.pendingImagePath)
+        NextDeadlineWidgetProvider.refreshAll(context)
+        return DeletedEventSnapshot(existing, alarms)
+    }
+
+    suspend fun restoreDeletedEvent(
+        snapshot: DeletedEventSnapshot,
+        stage1Minutes: Int = 120,
+        stage2Minutes: Int = 60
+    ) {
+        val now = System.currentTimeMillis()
+        eventDao.insertEvent(snapshot.event)
+        if (snapshot.event.status == "scheduled" && !snapshot.event.isApplied) {
+            val futureAlarms = snapshot.alarms.filter { it.triggerTimestamp > now && !it.isDismissed }
+            if (futureAlarms.isNotEmpty()) {
+                eventDao.insertAlarms(futureAlarms)
+                futureAlarms.forEach { alarm ->
+                    AlarmScheduler.scheduleAlarm(context, snapshot.event, alarm)
+                }
+            } else if (snapshot.event.deadlineTimestamp > now) {
+                scheduleDefaultStageAlarms(snapshot.event, stage1Minutes, stage2Minutes)
+            }
+        }
+        NextDeadlineWidgetProvider.refreshAll(context)
+    }
+
+    suspend fun archiveEvent(eventId: String): Boolean {
+        val existing = eventDao.getEventById(eventId) ?: return false
+        if (existing.status == "archived") return false
+        val alarms = eventDao.getAlarmsForEvent(eventId)
+        AlarmScheduler.cancelCutoffAlarms(context, eventId, alarms)
+        eventDao.deleteAlarmsForEvent(eventId)
+        eventDao.updateEventStatus(eventId, "archived")
+        NextDeadlineWidgetProvider.refreshAll(context)
+        return true
+    }
+
+    suspend fun unarchiveEvent(
+        eventId: String,
+        stage1Minutes: Int = 120,
+        stage2Minutes: Int = 60
+    ) {
+        val existing = eventDao.getEventById(eventId) ?: return
+        eventDao.updateEventStatus(eventId, "scheduled")
+        if (!existing.isApplied && existing.deadlineTimestamp > System.currentTimeMillis()) {
+            scheduleDefaultStageAlarms(existing.copy(status = "scheduled"), stage1Minutes, stage2Minutes)
+        }
         NextDeadlineWidgetProvider.refreshAll(context)
     }
 
@@ -59,16 +146,37 @@ class EventRepository @Inject constructor(
         stage1Minutes: Int = 120,
         stage2Minutes: Int = 60
     ) {
-        if (applied) {
+        val targetStage = if (applied) PlacementStage.APPLIED else PlacementStage.SAVED
+        updatePlacementStage(eventId, targetStage, stage1Minutes, stage2Minutes)
+    }
+
+    suspend fun updatePlacementStage(
+        eventId: String,
+        stage: PlacementStage,
+        stage1Minutes: Int = 120,
+        stage2Minutes: Int = 60
+    ) {
+        val existing = eventDao.getEventById(eventId) ?: return
+        val shouldSilenceAlarms = stage.isTrackedActiveSubmission
+        val appliedAt = if (shouldSilenceAlarms) {
+            existing.appliedAtMillis ?: System.currentTimeMillis()
+        } else {
+            null
+        }
+
+        if (shouldSilenceAlarms) {
             val alarms = eventDao.getAlarmsForEvent(eventId)
             AlarmScheduler.cancelCutoffAlarms(context, eventId, alarms)
             eventDao.deleteAlarmsForEvent(eventId)
-            eventDao.updateAppliedStatus(eventId, true, System.currentTimeMillis())
+            eventDao.updatePipelineAndAppliedStatus(eventId, true, appliedAt, stage.storageKey)
         } else {
-            eventDao.updateAppliedStatus(eventId, false, null)
-            val event = eventDao.getEventById(eventId)
-            if (event != null && event.deadlineTimestamp > System.currentTimeMillis()) {
-                scheduleDefaultStageAlarms(event, stage1Minutes, stage2Minutes)
+            eventDao.updatePipelineAndAppliedStatus(eventId, false, null, stage.storageKey)
+            if (existing.status == "scheduled" && existing.deadlineTimestamp > System.currentTimeMillis()) {
+                scheduleDefaultStageAlarms(
+                    existing.copy(isApplied = false, pipelineStage = stage.storageKey),
+                    stage1Minutes,
+                    stage2Minutes
+                )
             }
         }
         NextDeadlineWidgetProvider.refreshAll(context)
@@ -343,5 +451,196 @@ class EventRepository @Inject constructor(
 
     suspend fun removeMonitoredApp(packageName: String) {
         monitoredAppDao.deleteApp(packageName)
+    }
+
+    fun isNetworkConnected(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    suspend fun queueOfflineScanDraft(
+        rawText: String,
+        sourceType: String,
+        qrUrl: String? = null,
+        imageBase64: String? = null
+    ): EventEntity {
+        val eventId = UUID.randomUUID().toString()
+        val savedImagePath = persistPendingScanImage(eventId, imageBase64)
+        val parsed = DeadlineParser.parse(rawText.take(80), rawText)
+        val draftTitle = parsed?.title?.takeIf { it.isNotBlank() }
+            ?: rawText.lineSequence().map { it.trim() }.firstOrNull { it.length >= 4 }?.take(72)
+            ?: if (sourceType == "poster") "Scanned Notice (Pending AI)" else "Draft Notice (Pending AI)"
+        val deadlineMillis = parsed?.deadlineMillis
+            ?: (System.currentTimeMillis() + 48 * 3600_000L)
+
+        val draft = EventEntity(
+            id = eventId,
+            title = draftTitle,
+            organizer = parsed?.organizer ?: "Queued OCR Draft",
+            eventType = parsed?.category?.lowercase() ?: "other",
+            deadlineTimestamp = deadlineMillis,
+            deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(deadlineMillis),
+            registrationDeadlineIso = Instant.ofEpochMilli(deadlineMillis).toString(),
+            applyUrl = parsed?.applyUrl ?: qrUrl,
+            packageInfo = parsed?.packageInfo?.ifEmpty { null },
+            description = rawText.take(220).ifBlank { "Poster captured offline — awaiting Gemini extraction." },
+            rawSnippet = rawText.ifBlank { qrUrl?.let { "Notice QR Code: $it" } ?: "Poster image" },
+            tags = listOfNotNull(parsed?.category, "Offline Draft").joinToString(","),
+            isEventOrDeadline = true,
+            status = "scheduled",
+            confidence = parsed?.let { 0.65f } ?: 0.35f,
+            extractedVia = "offline_ocr_queued",
+            isPendingAi = true,
+            pendingImagePath = savedImagePath,
+            pendingSourceType = sourceType
+        )
+        eventDao.insertEvent(draft)
+        OfflineAiExtractionWorker.enqueue(context)
+        NextDeadlineWidgetProvider.refreshAll(context)
+        return draft
+    }
+
+    suspend fun processPendingOfflineAiScans(): OfflineQueueResult = upsertMutex.withLock {
+        val pending = eventDao.getPendingAiEvents()
+        if (pending.isEmpty()) return@withLock OfflineQueueResult.COMPLETED
+        if (!isNetworkConnected()) return@withLock OfflineQueueResult.RETRY_LATER
+
+        var shouldRetry = false
+        for (draft in pending) {
+            val imageBase64 = OfflineAiExtractionWorker.encodeImageFileToBase64(draft.pendingImagePath)
+            val result = extractFromText(
+                rawText = draft.rawSnippet.orEmpty(),
+                sourceType = draft.pendingSourceType ?: "poster",
+                imageBase64 = imageBase64,
+                imageMimeType = if (imageBase64 != null) "image/jpeg" else null
+            )
+
+            if (result.isSuccess) {
+                val extracted = result.getOrThrow()
+                val newDeadlineMillis = runCatching {
+                    Instant.parse(extracted.registrationDeadlineIso).toEpochMilli()
+                }.getOrDefault(draft.deadlineTimestamp)
+
+                val upgraded = draft.copy(
+                    title = extracted.title.ifBlank { draft.title },
+                    organizer = extracted.organizer.ifBlank { draft.organizer },
+                    eventType = extracted.category.ifBlank { draft.eventType },
+                    deadlineTimestamp = newDeadlineMillis,
+                    deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(newDeadlineMillis),
+                    registrationDeadlineIso = extracted.registrationDeadlineIso,
+                    eventStartIso = extracted.eventStartIso ?: draft.eventStartIso,
+                    eventEndIso = extracted.eventEndIso ?: draft.eventEndIso,
+                    venue = extracted.venue ?: draft.venue,
+                    applyUrl = extracted.applyUrl ?: draft.applyUrl,
+                    eligibility = extracted.eligibility ?: draft.eligibility,
+                    packageInfo = extracted.packageInfo ?: draft.packageInfo,
+                    tags = extracted.tags.takeIf { it.isNotEmpty() }?.joinToString(",") ?: draft.tags,
+                    isEventOrDeadline = extracted.isEventOrDeadline,
+                    confidence = maxOf(draft.confidence, extracted.confidence),
+                    extractedVia = extracted.extractedVia,
+                    isPendingAi = false,
+                    pendingImagePath = null,
+                    pendingSourceType = null
+                )
+                deletePendingScanFile(draft.pendingImagePath)
+                updateEventAndReschedule(
+                    updatedEvent = upgraded,
+                    deadlineChanged = upgraded.deadlineTimestamp != draft.deadlineTimestamp
+                )
+            } else {
+                val err = result.exceptionOrNull()
+                if (err is IOException || !isNetworkConnected()) {
+                    shouldRetry = true
+                } else {
+                    // Permanent API/parse rejection: clear pending spinner so user can review draft manually
+                    deletePendingScanFile(draft.pendingImagePath)
+                    eventDao.updateEvent(
+                        draft.copy(
+                            isPendingAi = false,
+                            pendingImagePath = null,
+                            pendingSourceType = null
+                        )
+                    )
+                }
+            }
+        }
+        NextDeadlineWidgetProvider.refreshAll(context)
+        return@withLock if (shouldRetry) OfflineQueueResult.RETRY_LATER else OfflineQueueResult.COMPLETED
+    }
+
+    suspend fun exportBackupJson(): String {
+        val events = eventDao.getAllEventsList()
+        val alarms = eventDao.getAllAlarmsList()
+        val apps = monitoredAppDao.getAllMonitoredAppsList()
+        val profile = StudentProfilePrefs.load(context)
+        val backup = EventPulseBackup(
+            events = events,
+            customAlarms = alarms,
+            monitoredApps = apps,
+            studentProfile = profile
+        )
+        return EventBackupSerializer.toJson(backup)
+    }
+
+    suspend fun importBackupJson(
+        rawJson: String,
+        stage1Minutes: Int = 120,
+        stage2Minutes: Int = 60
+    ): BackupRestoreSummary {
+        val backup = EventBackupSerializer.fromJson(rawJson)
+        val now = System.currentTimeMillis()
+        var alarmsRestored = 0
+
+        for (event in backup.events) {
+            eventDao.insertEvent(event)
+            val eventAlarms = backup.customAlarms.filter { it.eventId == event.id && !it.isDismissed && it.triggerTimestamp > now }
+            if (event.status == "scheduled" && !event.isApplied) {
+                if (eventAlarms.isNotEmpty()) {
+                    eventDao.insertAlarms(eventAlarms)
+                    eventAlarms.forEach { alarm ->
+                        AlarmScheduler.scheduleAlarm(context, event, alarm)
+                        alarmsRestored++
+                    }
+                } else if (event.deadlineTimestamp > now) {
+                    scheduleDefaultStageAlarms(event, stage1Minutes, stage2Minutes)
+                }
+            }
+        }
+
+        for (app in backup.monitoredApps) {
+            monitoredAppDao.insertApp(app)
+        }
+
+        val profileRestored = backup.studentProfile?.let { profile ->
+            StudentProfilePrefs.save(context, profile)
+            true
+        } ?: false
+
+        NextDeadlineWidgetProvider.refreshAll(context)
+        return BackupRestoreSummary(
+            eventsRestored = backup.events.size,
+            alarmsRestored = alarmsRestored,
+            monitoredAppsRestored = backup.monitoredApps.size,
+            profileRestored = profileRestored
+        )
+    }
+
+    private fun persistPendingScanImage(eventId: String, imageBase64: String?): String? {
+        if (imageBase64.isNullOrBlank()) return null
+        return runCatching {
+            val dir = File(context.filesDir, "pending_scans").apply { mkdirs() }
+            val outFile = File(dir, "$eventId.jpg")
+            outFile.writeBytes(Base64.decode(imageBase64, Base64.DEFAULT))
+            outFile.absolutePath
+        }.getOrNull()
+    }
+
+    private fun deletePendingScanFile(path: String?) {
+        if (path.isNullOrBlank()) return
+        runCatching { File(path).delete() }
     }
 }

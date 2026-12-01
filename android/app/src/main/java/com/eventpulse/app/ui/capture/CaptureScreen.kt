@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -55,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +66,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -80,10 +84,18 @@ import com.eventpulse.app.ui.theme.SemanticPillColors
 import com.eventpulse.app.util.DateTimeUtils
 import java.io.File
 
+enum class CaptureQuickAction {
+    SCAN_POSTER,
+    PASTE_NOTICE
+}
+
 @Composable
 fun CaptureScreen(
     viewModel: CaptureViewModel,
     modifier: Modifier = Modifier,
+    quickAction: CaptureQuickAction? = null,
+    quickActionSignal: Int = 0,
+    onConsumeQuickAction: () -> Unit = {},
     onClashClick: (EventEntity) -> Unit = {},
     onShowSnackbar: (String) -> Unit = {}
 ) {
@@ -95,6 +107,7 @@ fun CaptureScreen(
     var showReportDialog by remember { mutableStateOf(false) }
     var tempCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var samplesExpanded by rememberSaveable { mutableStateOf(false) }
+    val pasteFocusRequester = remember { FocusRequester() }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -129,6 +142,29 @@ fun CaptureScreen(
         } else {
             Toast.makeText(context, "Camera permission is required to scan posters", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    LaunchedEffect(quickActionSignal, quickAction) {
+        if (quickAction == null) return@LaunchedEffect
+        when (quickAction) {
+            CaptureQuickAction.SCAN_POSTER -> {
+                val permission = Manifest.permission.CAMERA
+                if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+                    launchCamera()
+                } else {
+                    cameraPermissionLauncher.launch(permission)
+                }
+            }
+            CaptureQuickAction.PASTE_NOTICE -> {
+                val clip = clipboardManager.getText()?.text?.trim().orEmpty()
+                if (clip.isNotBlank()) {
+                    inputText = clip
+                    onShowSnackbar("Clipboard pasted — tap Extract Deadline")
+                }
+                runCatching { pasteFocusRequester.requestFocus() }
+            }
+        }
+        onConsumeQuickAction()
     }
 
     val sampleTemplates = listOf(
@@ -304,7 +340,8 @@ fun CaptureScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 120.dp),
+                            .heightIn(min = 120.dp)
+                            .focusRequester(pasteFocusRequester),
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -703,6 +740,72 @@ fun CaptureScreen(
                             )
                             Text(
                                 text = "2-stage registration alarms have been armed.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    inputText = ""
+                                    viewModel.resetState()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Text("Add Another", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+
+                is CaptureUiState.SavedQueuedOffline -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.8.dp, SemanticPillColors.warningContent(isDark).copy(alpha = 0.5f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(SemanticPillColors.warningContainer(isDark)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CloudOff,
+                                    contentDescription = null,
+                                    tint = SemanticPillColors.warningContent(isDark),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(SemanticPillColors.warningContainer(isDark))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Waiting for network",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SemanticPillColors.warningContent(isDark)
+                                )
+                            }
+                            Text(
+                                text = state.draftTitle,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Local OCR draft saved. Gemini extraction will finish automatically when connected.",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

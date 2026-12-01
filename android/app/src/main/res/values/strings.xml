@@ -4,4 +4,9 @@
     <string name="channel_deadline_alarms">Deadline Alarms</string>
     <string name="channel_deadline_updates">Deadline Updates</string>
     <string name="widget_next_deadline_desc">Shows your next upcoming deadline and countdown on your home screen.</string>
+    <string name="widget_quick_scan_desc">1-tap camera widget: snap a poster or notice, auto-extract and arm alarms, and close back to home.</string>
+    <string name="shortcut_scan_poster_short">Scan Poster</string>
+    <string name="shortcut_scan_poster_long">Scan Notice or Poster</string>
+    <string name="shortcut_paste_notice_short">Paste Notice</string>
+    <string name="shortcut_paste_notice_long">Paste Notice Text</string>
 </resources>

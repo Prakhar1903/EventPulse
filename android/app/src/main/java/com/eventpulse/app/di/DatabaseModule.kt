@@ -31,6 +31,16 @@ object DatabaseModule {
         }
     }
 
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE events ADD COLUMN pipelineStage TEXT NOT NULL DEFAULT 'saved'")
+            db.execSQL("ALTER TABLE events ADD COLUMN isPendingAi INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE events ADD COLUMN pendingImagePath TEXT")
+            db.execSQL("ALTER TABLE events ADD COLUMN pendingSourceType TEXT")
+            db.execSQL("UPDATE events SET pipelineStage = 'applied' WHERE isApplied = 1")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
@@ -39,7 +49,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             "eventpulse.db"
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .fallbackToDestructiveMigration()
             .build()
     }

@@ -40,9 +40,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.outlined.AlarmAdd
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Event
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -98,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eventpulse.app.data.local.CustomAlarmEntity
 import com.eventpulse.app.data.local.EventEntity
+import com.eventpulse.app.data.local.PlacementStage
 import com.eventpulse.app.data.local.StudentProfile
 import com.eventpulse.app.ui.components.ClockPickerDialog
 import com.eventpulse.app.ui.theme.LocalDarkTheme
@@ -119,7 +123,8 @@ import java.util.concurrent.TimeUnit
 enum class ScheduleSection(val label: String, val icon: ImageVector) {
     DRIVES("Drives", Icons.Outlined.BusinessCenter),
     EVENTS("Events", Icons.Outlined.EmojiEvents),
-    ALL("All", Icons.AutoMirrored.Filled.ListAlt)
+    ALL("All", Icons.AutoMirrored.Filled.ListAlt),
+    ARCHIVED("Archived", Icons.Outlined.Archive)
 }
 
 enum class DateFilterMode {
@@ -223,23 +228,26 @@ fun ScheduleScreen(
     initialDetailEventId: String? = null,
     onConsumeInitialDetailEvent: () -> Unit = {},
     onNavigateToCapture: () -> Unit = {},
-    onNavigateToDiscover: () -> Unit = {}
+    onNavigateToDiscover: () -> Unit = {},
+    onShowActionSnackbar: (message: String, actionLabel: String, onAction: () -> Unit) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         viewModel.refreshOffsets()
     }
 
-    // Live animated countdown ticker updating every 30s
+    // Live animated countdown ticker updating every 30s + auto-archiving expired cutoffs
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
             nowMillis = System.currentTimeMillis()
+            viewModel.autoArchiveExpired()
         }
     }
 
     val events by viewModel.upcomingEvents.collectAsState()
+    val archivedEvents by viewModel.archivedEvents.collectAsState()
     val stage1OffsetMinutes by viewModel.stage1OffsetMinutes.collectAsState()
     val stage2OffsetMinutes by viewModel.stage2OffsetMinutes.collectAsState()
     val studentProfile by viewModel.studentProfile.collectAsState()
@@ -267,27 +275,48 @@ fun ScheduleScreen(
         ScheduleSection.DRIVES -> drivesList
         ScheduleSection.EVENTS -> eventsList
         ScheduleSection.ALL -> events
+        ScheduleSection.ARCHIVED -> archivedEvents
     }
 
     val distinctDays = remember(sectionPool) {
         sectionPool.map { getDayKey(it.deadlineTimestamp) }.distinct()
     }
 
-    val filteredAndSortedItems = remember(sectionPool, selectedDateFilter, selectedSpecificDateKey, sortOption) {
-        val filtered = when (selectedDateFilter) {
-            DateFilterMode.TODAY -> sectionPool.filter { isToday(it.deadlineTimestamp) }
-            DateFilterMode.TOMORROW -> sectionPool.filter { isTomorrow(it.deadlineTimestamp) }
-            DateFilterMode.THIS_WEEK -> sectionPool.filter { isThisWeek(it.deadlineTimestamp) }
-            DateFilterMode.SPECIFIC_DATE -> {
-                if (selectedSpecificDateKey != null) {
-                    sectionPool.filter { getDayKey(it.deadlineTimestamp) == selectedSpecificDateKey }
-                } else {
-                    sectionPool
+    val filteredAndSortedItems = remember(selectedSection, sectionPool, selectedDateFilter, selectedSpecificDateKey, sortOption) {
+        if (selectedSection == ScheduleSection.ARCHIVED) {
+            sectionPool.sortedByDescending { it.deadlineTimestamp }
+        } else {
+            val filtered = when (selectedDateFilter) {
+                DateFilterMode.TODAY -> sectionPool.filter { isToday(it.deadlineTimestamp) }
+                DateFilterMode.TOMORROW -> sectionPool.filter { isTomorrow(it.deadlineTimestamp) }
+                DateFilterMode.THIS_WEEK -> sectionPool.filter { isThisWeek(it.deadlineTimestamp) }
+                DateFilterMode.SPECIFIC_DATE -> {
+                    if (selectedSpecificDateKey != null) {
+                        sectionPool.filter { getDayKey(it.deadlineTimestamp) == selectedSpecificDateKey }
+                    } else {
+                        sectionPool
+                    }
                 }
+                DateFilterMode.ALL_DATES -> sectionPool
             }
-            DateFilterMode.ALL_DATES -> sectionPool
+            ScheduleSortUtils.sortEvents(filtered, sortOption)
         }
-        ScheduleSortUtils.sortEvents(filtered, sortOption)
+    }
+
+    fun triggerDeleteWithUndo(item: EventEntity) {
+        viewModel.deleteEventWithUndo(item.id) { deletedTitle ->
+            onShowActionSnackbar("Deleted \"$deletedTitle\"", "Undo") {
+                viewModel.undoLastDelete()
+            }
+        }
+    }
+
+    fun triggerArchiveWithUndo(item: EventEntity) {
+        viewModel.archiveEventWithUndo(item) { archivedTitle ->
+            onShowActionSnackbar("Archived \"$archivedTitle\"", "Undo") {
+                viewModel.unarchiveEvent(item.id)
+            }
+        }
     }
 
     Surface(
@@ -300,10 +329,11 @@ fun ScheduleScreen(
                 drivesCount = drivesList.size,
                 eventsCount = eventsList.size,
                 allCount = events.size,
+                archivedCount = archivedEvents.size,
                 onSectionSelected = { selectedSection = it }
             )
 
-            if (events.isEmpty()) {
+            if (events.isEmpty() && archivedEvents.isEmpty()) {
                 EmptyScheduleState(
                     onNavigateToCapture = onNavigateToCapture,
                     onNavigateToDiscover = onNavigateToDiscover
@@ -316,58 +346,122 @@ fun ScheduleScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item {
-                        SectionStatusStrip(
-                            sectionPool = sectionPool,
-                            nowMillis = nowMillis,
-                            sortOption = sortOption,
-                            onSelectSort = { viewModel.setSortOption(it) }
-                        )
-                    }
-
-                    item {
-                        DayFilterRibbon(
-                            sectionPool = sectionPool,
-                            selectedMode = selectedDateFilter,
-                            selectedSpecificKey = selectedSpecificDateKey,
-                            distinctDays = distinctDays,
-                            onModeSelected = { mode, specificKey ->
-                                selectedDateFilter = mode
-                                selectedSpecificDateKey = specificKey
-                            }
-                        )
-                    }
-
-                    if (filteredAndSortedItems.isEmpty()) {
+                    if (selectedSection != ScheduleSection.ARCHIVED) {
                         item {
-                            NoDrivesForDayCard(
-                                section = selectedSection,
-                                currentFilter = selectedDateFilter,
-                                tomorrowCount = sectionPool.count { isTomorrow(it.deadlineTimestamp) },
-                                totalUpcoming = sectionPool.size,
-                                onSelectTomorrow = {
-                                    selectedDateFilter = DateFilterMode.TOMORROW
-                                    selectedSpecificDateKey = null
-                                },
-                                onSelectAllDates = {
-                                    selectedDateFilter = DateFilterMode.ALL_DATES
-                                    selectedSpecificDateKey = null
+                            SectionStatusStrip(
+                                sectionPool = sectionPool,
+                                nowMillis = nowMillis,
+                                sortOption = sortOption,
+                                onSelectSort = { viewModel.setSortOption(it) }
+                            )
+                        }
+
+                        item {
+                            DayFilterRibbon(
+                                sectionPool = sectionPool,
+                                selectedMode = selectedDateFilter,
+                                selectedSpecificKey = selectedSpecificDateKey,
+                                distinctDays = distinctDays,
+                                onModeSelected = { mode, specificKey ->
+                                    selectedDateFilter = mode
+                                    selectedSpecificDateKey = specificKey
                                 }
                             )
                         }
                     } else {
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Text(
+                                    text = "${archivedEvents.size} archived or past-deadline items · Swipe left to delete",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (filteredAndSortedItems.isEmpty()) {
+                        item {
+                            if (selectedSection == ScheduleSection.ARCHIVED) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Archive,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        Text(
+                                            text = "No archived deadlines",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Events whose cutoff has passed move here automatically.",
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            } else {
+                                NoDrivesForDayCard(
+                                    section = selectedSection,
+                                    currentFilter = selectedDateFilter,
+                                    tomorrowCount = sectionPool.count { isTomorrow(it.deadlineTimestamp) },
+                                    totalUpcoming = sectionPool.size,
+                                    onSelectTomorrow = {
+                                        selectedDateFilter = DateFilterMode.TOMORROW
+                                        selectedSpecificDateKey = null
+                                    },
+                                    onSelectAllDates = {
+                                        selectedDateFilter = DateFilterMode.ALL_DATES
+                                        selectedSpecificDateKey = null
+                                    }
+                                )
+                            }
+                        }
+                    } else {
                         items(filteredAndSortedItems, key = { it.id }) { item ->
+                            val isDriveItem = isPlacementDrive(item)
                             SwipeableDeadlineCard(
                                 item = item,
-                                isDrive = isPlacementDrive(item),
+                                isDrive = isDriveItem,
+                                isArchivedView = selectedSection == ScheduleSection.ARCHIVED,
                                 nowMillis = nowMillis,
                                 stage1OffsetMinutes = stage1OffsetMinutes,
                                 stage2OffsetMinutes = stage2OffsetMinutes,
                                 customAlarm = customAlarmsByEvent[item.id],
                                 studentProfile = studentProfile,
                                 onClick = { selectedDetailEventId = item.id },
-                                onDelete = { viewModel.deleteEvent(item.id) },
-                                onToggleApplied = { viewModel.markAsApplied(item.id, !item.isApplied) },
+                                onDelete = { triggerDeleteWithUndo(item) },
+                                onArchiveOrRestore = {
+                                    if (selectedSection == ScheduleSection.ARCHIVED || item.status == "archived") {
+                                        viewModel.unarchiveEvent(item.id)
+                                    } else {
+                                        triggerArchiveWithUndo(item)
+                                    }
+                                },
+                                onToggleApplied = { viewModel.cyclePlacementStage(item, isDriveItem) },
                                 onOpenCustomAlarm = { clockPickerTargetItem = item }
                             )
                         }
@@ -378,21 +472,30 @@ fun ScheduleScreen(
     }
 
     // Bottom Sheet Event Detail View
-    val activeDetailEvent = events.find { it.id == selectedDetailEventId }
+    val activeDetailEvent = (events + archivedEvents).find { it.id == selectedDetailEventId }
     if (activeDetailEvent != null) {
+        val isDriveDetail = isPlacementDrive(activeDetailEvent)
         EventDetailBottomSheet(
             item = activeDetailEvent,
-            isDrive = isPlacementDrive(activeDetailEvent),
+            isDrive = isDriveDetail,
             nowMillis = nowMillis,
             stage1OffsetMinutes = stage1OffsetMinutes,
             stage2OffsetMinutes = stage2OffsetMinutes,
             customAlarm = customAlarmsByEvent[activeDetailEvent.id],
             studentProfile = studentProfile,
             onDismiss = { selectedDetailEventId = null },
-            onToggleApplied = { viewModel.markAsApplied(activeDetailEvent.id, !activeDetailEvent.isApplied) },
+            onToggleApplied = { viewModel.cyclePlacementStage(activeDetailEvent, isDriveDetail) },
+            onSelectStage = { stage -> viewModel.updatePlacementStage(activeDetailEvent.id, stage) },
             onOpenCustomAlarmPicker = { clockPickerTargetItem = activeDetailEvent },
             onSaveNotes = { notes -> viewModel.updateNotes(activeDetailEvent.id, notes) },
-            onDelete = { viewModel.deleteEvent(activeDetailEvent.id) }
+            onArchiveOrRestore = {
+                if (activeDetailEvent.status == "archived" || activeDetailEvent.deadlineTimestamp <= nowMillis) {
+                    viewModel.unarchiveEvent(activeDetailEvent.id)
+                } else {
+                    triggerArchiveWithUndo(activeDetailEvent)
+                }
+            },
+            onDelete = { triggerDeleteWithUndo(activeDetailEvent) }
         )
     }
 
@@ -429,6 +532,7 @@ fun SectionSegmentedBar(
     drivesCount: Int,
     eventsCount: Int,
     allCount: Int,
+    archivedCount: Int,
     onSectionSelected: (ScheduleSection) -> Unit
 ) {
     Surface(
@@ -442,18 +546,19 @@ fun SectionSegmentedBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             ScheduleSection.values().forEach { section ->
                 val count = when (section) {
                     ScheduleSection.DRIVES -> drivesCount
                     ScheduleSection.EVENTS -> eventsCount
                     ScheduleSection.ALL -> allCount
+                    ScheduleSection.ARCHIVED -> archivedCount
                 }
                 val isSelected = selectedSection == section
                 Surface(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(if (section == ScheduleSection.ARCHIVED) 1.15f else 1f)
                         .clip(RoundedCornerShape(9.dp))
                         .clickable { onSectionSelected(section) },
                     shape = RoundedCornerShape(9.dp),
@@ -461,16 +566,17 @@ fun SectionSegmentedBar(
                     shadowElevation = if (isSelected) 1.dp else 0.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 3.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "${section.label} ($count)",
-                            fontSize = 13.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -746,6 +852,7 @@ fun DayFilterRibbon(
 fun SwipeableDeadlineCard(
     item: EventEntity,
     isDrive: Boolean,
+    isArchivedView: Boolean = false,
     nowMillis: Long,
     stage1OffsetMinutes: Int,
     stage2OffsetMinutes: Int,
@@ -753,12 +860,15 @@ fun SwipeableDeadlineCard(
     studentProfile: StudentProfile,
     onClick: () -> Unit,
     onDelete: () -> Unit,
+    onArchiveOrRestore: () -> Unit,
     onToggleApplied: () -> Unit,
     onOpenCustomAlarm: () -> Unit
 ) {
     val isDark = LocalDarkTheme.current
     val currentOnDelete by rememberUpdatedState(onDelete)
     val currentOnToggleApplied by rememberUpdatedState(onToggleApplied)
+    val currentOnArchiveOrRestore by rememberUpdatedState(onArchiveOrRestore)
+    val stage = PlacementStage.fromKey(item.pipelineStage, item.isApplied)
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -768,8 +878,13 @@ fun SwipeableDeadlineCard(
                     true
                 }
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    currentOnToggleApplied()
-                    false // Snap cleanly back while reflecting updated Applied state
+                    if (isArchivedView) {
+                        currentOnArchiveOrRestore()
+                        true
+                    } else {
+                        currentOnToggleApplied()
+                        false // Snap cleanly back while cycling stage
+                    }
                 }
                 SwipeToDismissBoxValue.Settled -> false
             }
@@ -806,9 +921,19 @@ fun SwipeableDeadlineCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Outlined.Check, contentDescription = null, tint = SemanticPillColors.appliedContent(isDark))
+                        Icon(
+                            imageVector = if (isArchivedView) Icons.Outlined.Unarchive else Icons.Outlined.Check,
+                            contentDescription = null,
+                            tint = SemanticPillColors.appliedContent(isDark)
+                        )
+                        val swipeLabel = when {
+                            isArchivedView -> "Restore"
+                            isDrive -> "Stage: ${stage.nextStage().displayLabel}"
+                            stage.isTrackedActiveSubmission -> "Unmark Applied"
+                            else -> "Mark Applied"
+                        }
                         Text(
-                            text = if (item.isApplied) "Unmark Applied" else "Mark Applied",
+                            text = swipeLabel,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = SemanticPillColors.appliedContent(isDark)
@@ -834,6 +959,7 @@ fun SwipeableDeadlineCard(
         DeadlineCard(
             item = item,
             isDrive = isDrive,
+            isArchivedView = isArchivedView,
             nowMillis = nowMillis,
             stage1OffsetMinutes = stage1OffsetMinutes,
             stage2OffsetMinutes = stage2OffsetMinutes,
@@ -841,6 +967,7 @@ fun SwipeableDeadlineCard(
             studentProfile = studentProfile,
             onClick = onClick,
             onToggleApplied = onToggleApplied,
+            onArchiveOrRestore = onArchiveOrRestore,
             onOpenCustomAlarm = onOpenCustomAlarm
         )
     }
@@ -851,6 +978,7 @@ fun SwipeableDeadlineCard(
 fun DeadlineCard(
     item: EventEntity,
     isDrive: Boolean,
+    isArchivedView: Boolean = false,
     nowMillis: Long,
     stage1OffsetMinutes: Int,
     stage2OffsetMinutes: Int,
@@ -858,6 +986,7 @@ fun DeadlineCard(
     studentProfile: StudentProfile,
     onClick: () -> Unit,
     onToggleApplied: () -> Unit,
+    onArchiveOrRestore: () -> Unit,
     onOpenCustomAlarm: () -> Unit
 ) {
     val context = LocalContext.current
@@ -865,14 +994,20 @@ fun DeadlineCard(
     val diffMillis = (item.deadlineTimestamp - nowMillis).coerceAtLeast(0)
     val hoursRemaining = TimeUnit.MILLISECONDS.toHours(diffMillis)
     val minutesRemaining = TimeUnit.MILLISECONDS.toMinutes(diffMillis) % 60
+    val stage = PlacementStage.fromKey(item.pipelineStage, item.isApplied)
+    val isStageActive = stage.isTrackedActiveSubmission
 
     val endsToday = isToday(item.deadlineTimestamp)
-    val isUrgent = !item.isApplied && (endsToday || hoursRemaining < 12)
-    val isWarning = !item.isApplied && !isUrgent && hoursRemaining < 48
+    val isUrgent = !isStageActive && !isArchivedView && !item.isPendingAi && (endsToday || hoursRemaining < 12)
+    val isWarning = !isStageActive && !isArchivedView && (item.isPendingAi || (!isUrgent && hoursRemaining < 48))
 
     val badgeTextColor by animateColorAsState(
         targetValue = when {
-            item.isApplied -> SemanticPillColors.appliedContent(isDark)
+            item.isPendingAi -> SemanticPillColors.warningContent(isDark)
+            stage == PlacementStage.INTERVIEW -> SemanticPillColors.warningContent(isDark)
+            stage == PlacementStage.OA_TEST -> MaterialTheme.colorScheme.onPrimaryContainer
+            isStageActive -> SemanticPillColors.appliedContent(isDark)
+            isArchivedView || item.deadlineTimestamp <= nowMillis -> MaterialTheme.colorScheme.onSurfaceVariant
             isUrgent -> SemanticPillColors.criticalContent(isDark)
             isWarning -> SemanticPillColors.warningContent(isDark)
             else -> SemanticPillColors.safeContent(isDark)
@@ -881,7 +1016,11 @@ fun DeadlineCard(
     )
     val badgeBgColor by animateColorAsState(
         targetValue = when {
-            item.isApplied -> SemanticPillColors.appliedContainer(isDark)
+            item.isPendingAi -> SemanticPillColors.warningContainer(isDark)
+            stage == PlacementStage.INTERVIEW -> SemanticPillColors.warningContainer(isDark)
+            stage == PlacementStage.OA_TEST -> MaterialTheme.colorScheme.primaryContainer
+            isStageActive -> SemanticPillColors.appliedContainer(isDark)
+            isArchivedView || item.deadlineTimestamp <= nowMillis -> MaterialTheme.colorScheme.surfaceVariant
             isUrgent -> SemanticPillColors.criticalContainer(isDark)
             isWarning -> SemanticPillColors.warningContainer(isDark)
             else -> SemanticPillColors.safeContainer(isDark)
@@ -889,16 +1028,18 @@ fun DeadlineCard(
         label = "BadgeBgColor"
     )
     val dotColor = when {
-        item.isApplied -> UrgencySafe
+        item.isPendingAi -> UrgencyWarning
+        isStageActive -> UrgencySafe
+        isArchivedView -> MaterialTheme.colorScheme.onSurfaceVariant
         isUrgent -> UrgencyCritical
         isWarning -> UrgencyWarning
         else -> UrgencySafe
     }
 
-    // Subtle celebratory scale pop when toggled to Applied
+    // Subtle celebratory scale pop when advancing pipeline stage
     var pulseTrigger by remember { mutableStateOf(false) }
-    LaunchedEffect(item.isApplied) {
-        if (item.isApplied) {
+    LaunchedEffect(stage) {
+        if (stage != PlacementStage.SAVED) {
             pulseTrigger = true
             delay(180L)
             pulseTrigger = false
@@ -927,7 +1068,9 @@ fun DeadlineCard(
     }
 
     val statusText = when {
-        item.isApplied -> "Applied"
+        item.isPendingAi -> "Waiting for network"
+        isStageActive -> stage.displayLabel
+        isArchivedView || item.deadlineTimestamp <= nowMillis -> "Ended"
         endsToday && hoursRemaining > 0 -> "${hoursRemaining}h ${minutesRemaining}m left"
         endsToday -> "${minutesRemaining}m left"
         hoursRemaining >= 24 -> "${hoursRemaining / 24}d left"
@@ -1177,7 +1320,20 @@ fun DeadlineCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        if (item.isApplied) {
+                        if (item.isPendingAi) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudOff,
+                                contentDescription = null,
+                                tint = SemanticPillColors.warningContent(isDark),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Queued for AI extraction when online",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = SemanticPillColors.warningContent(isDark)
+                            )
+                        } else if (item.isApplied) {
                             Icon(
                                 imageVector = Icons.Outlined.NotificationsOff,
                                 contentDescription = null,
@@ -1205,7 +1361,7 @@ fun DeadlineCard(
                     }
                 }
 
-                if (!item.isApplied) {
+                if (!item.isApplied && !isArchivedView) {
                     IconButton(
                         onClick = onOpenCustomAlarm,
                         modifier = Modifier.size(32.dp)
@@ -1220,10 +1376,10 @@ fun DeadlineCard(
                 }
             }
 
-            // Single clean action row (Swipe-to-Delete keeps row spacious for Share + Calendar!)
+            // Single clean action row (Swipe-to-Delete keeps row spacious for Share + Calendar + Archive!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!item.applyUrl.isNullOrBlank()) {
@@ -1238,10 +1394,10 @@ fun DeadlineCard(
                             .weight(1f)
                             .heightIn(min = 38.dp),
                         shape = RoundedCornerShape(9.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (isDrive) "Apply" else "Open",
                             fontSize = 12.sp,
@@ -1253,7 +1409,7 @@ fun DeadlineCard(
                 }
 
                 OutlinedButton(
-                    onClick = onToggleApplied,
+                    onClick = if (isArchivedView) onArchiveOrRestore else onToggleApplied,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 38.dp),
@@ -1261,10 +1417,10 @@ fun DeadlineCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                     border = BorderStroke(
                         0.8.dp,
-                        if (item.isApplied) SemanticPillColors.appliedContent(isDark).copy(alpha = 0.5f)
+                        if (!isArchivedView && isStageActive) SemanticPillColors.appliedContent(isDark).copy(alpha = 0.5f)
                         else MaterialTheme.colorScheme.outline
                     ),
-                    colors = if (item.isApplied) {
+                    colors = if (!isArchivedView && isStageActive) {
                         ButtonDefaults.outlinedButtonColors(
                             containerColor = SemanticPillColors.appliedContainer(isDark),
                             contentColor = SemanticPillColors.appliedContent(isDark)
@@ -1275,12 +1431,22 @@ fun DeadlineCard(
                         )
                     }
                 ) {
-                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Icon(
+                        imageVector = if (isArchivedView) Icons.Outlined.Unarchive else Icons.Outlined.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
+                    val actionButtonText = when {
+                        isArchivedView -> "Restore"
+                        isDrive && stage != PlacementStage.SAVED -> stage.displayLabel
+                        item.isApplied -> "Applied"
+                        else -> "Mark Applied"
+                    }
                     Text(
-                        text = if (item.isApplied) "Applied" else "Mark Applied",
-                        fontSize = 12.sp,
-                        fontWeight = if (item.isApplied) FontWeight.SemiBold else FontWeight.Medium,
+                        text = actionButtonText,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (!isArchivedView && isStageActive) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1288,7 +1454,7 @@ fun DeadlineCard(
 
                 Surface(
                     onClick = { shareDeadlineSummary(context, item) },
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(36.dp),
                     shape = RoundedCornerShape(9.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
@@ -1296,7 +1462,7 @@ fun DeadlineCard(
                         Icon(
                             imageVector = Icons.Outlined.Share,
                             contentDescription = "Share summary",
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1315,7 +1481,7 @@ fun DeadlineCard(
                         }
                         context.startActivity(calendarIntent)
                     },
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(36.dp),
                     shape = RoundedCornerShape(9.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
@@ -1323,9 +1489,27 @@ fun DeadlineCard(
                         Icon(
                             imageVector = Icons.Outlined.CalendarMonth,
                             contentDescription = "Add to Calendar",
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+
+                if (!isArchivedView) {
+                    Surface(
+                        onClick = onArchiveOrRestore,
+                        modifier = Modifier.size(36.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Archive,
+                                contentDescription = "Archive event",
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

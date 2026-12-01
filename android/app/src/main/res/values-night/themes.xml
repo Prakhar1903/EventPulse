@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ Splash Screen Starting Theme (Night Mode: EventPulse MidnightBg #0E1015) -->
+    <style name="Theme.EventPulse.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0E1015</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.EventPulse</item>
+    </style>
+</resources>

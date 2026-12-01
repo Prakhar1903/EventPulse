@@ -9,4 +9,14 @@
     <style name="Theme.EventPulse.AlarmActivity" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">#0F172A</item>
     </style>
+
+    <!-- Translucent No-UI Launcher Theme for 1-Tap Quick Snap Camera -->
+    <style name="Theme.EventPulse.Translucent" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

@@ -3,6 +3,31 @@ package com.eventpulse.app.data.local
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+enum class PlacementStage(val storageKey: String, val displayLabel: String) {
+    SAVED("saved", "Saved"),
+    APPLIED("applied", "Applied"),
+    OA_TEST("oa_test", "OA / Test"),
+    INTERVIEW("interview", "Interview"),
+    RESULT("result", "Result");
+
+    val isTrackedActiveSubmission: Boolean
+        get() = this != SAVED
+
+    fun nextStage(): PlacementStage {
+        val entries = values()
+        return entries[(ordinal + 1) % entries.size]
+    }
+
+    companion object {
+        fun fromKey(key: String?, fallbackApplied: Boolean = false): PlacementStage {
+            val normalized = key?.trim()?.lowercase()
+            val match = values().firstOrNull { it.storageKey == normalized }
+            if (match != null) return match
+            return if (fallbackApplied) APPLIED else SAVED
+        }
+    }
+}
+
 @Entity(tableName = "events")
 data class EventEntity(
     @PrimaryKey
@@ -23,13 +48,17 @@ data class EventEntity(
     val rawSnippet: String? = null,
     val tags: String? = null, // Comma-separated list of tags
     val isEventOrDeadline: Boolean = true,
-    val status: String = "scheduled", // "scheduled", "dismissed", "completed"
+    val status: String = "scheduled", // "scheduled", "archived", "dismissed", "completed"
     val confidence: Float = 1.0f,
-    val extractedVia: String = "gemini", // "gemini", "offline_regex", "manual", "simulator"
+    val extractedVia: String = "gemini", // "gemini", "offline_regex", "offline_ocr_queued", "manual", "simulator"
     val isApplied: Boolean = false,
     val appliedAtMillis: Long? = null,
     val notes: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val pipelineStage: String = PlacementStage.SAVED.storageKey,
+    val isPendingAi: Boolean = false,
+    val pendingImagePath: String? = null,
+    val pendingSourceType: String? = null
 )
 
 @Entity(tableName = "custom_alarms")

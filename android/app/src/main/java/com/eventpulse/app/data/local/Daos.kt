@@ -22,23 +22,46 @@ interface EventDao {
     @Query("SELECT * FROM events ORDER BY deadlineTimestamp ASC")
     suspend fun getAllEventsList(): List<EventEntity>
 
-    @Query("SELECT * FROM events WHERE status = 'scheduled' AND deadlineTimestamp > :now ORDER BY deadlineTimestamp ASC")
+    @Query("SELECT * FROM events WHERE status = 'scheduled' AND (deadlineTimestamp > :now OR isPendingAi = 1) ORDER BY deadlineTimestamp ASC")
     fun getActiveUpcomingEvents(now: Long): Flow<List<EventEntity>>
 
-    @Query("SELECT * FROM events WHERE status = 'scheduled' AND deadlineTimestamp > :now ORDER BY deadlineTimestamp ASC")
+    @Query("SELECT * FROM events WHERE status = 'scheduled' AND (deadlineTimestamp > :now OR isPendingAi = 1) ORDER BY deadlineTimestamp ASC")
     suspend fun getActiveUpcomingEventsList(now: Long): List<EventEntity>
+
+    @Query("SELECT * FROM events WHERE status = 'archived' OR (status = 'scheduled' AND isPendingAi = 0 AND deadlineTimestamp <= :now) ORDER BY deadlineTimestamp DESC")
+    fun getArchivedEvents(now: Long): Flow<List<EventEntity>>
+
+    @Query("UPDATE events SET status = 'archived' WHERE status = 'scheduled' AND isPendingAi = 0 AND deadlineTimestamp <= :now")
+    suspend fun archivePastDeadlineEvents(now: Long): Int
+
+    @Query("UPDATE events SET status = :status WHERE id = :eventId")
+    suspend fun updateEventStatus(eventId: String, status: String)
+
+    @Query("SELECT * FROM events WHERE isPendingAi = 1 ORDER BY createdAt ASC")
+    suspend fun getPendingAiEvents(): List<EventEntity>
 
     @Query("SELECT * FROM events WHERE id = :id LIMIT 1")
     suspend fun getEventById(id: String): EventEntity?
 
-    @Query("UPDATE events SET isApplied = :applied, appliedAtMillis = :appliedAt WHERE id = :eventId")
-    suspend fun updateAppliedStatus(eventId: String, applied: Boolean, appliedAt: Long?)
+    @Query("UPDATE events SET isApplied = :applied, appliedAtMillis = :appliedAt, pipelineStage = :pipelineStage WHERE id = :eventId")
+    suspend fun updatePipelineAndAppliedStatus(
+        eventId: String,
+        applied: Boolean,
+        appliedAt: Long?,
+        pipelineStage: String
+    )
 
     @Query("UPDATE events SET notes = :notes WHERE id = :eventId")
     suspend fun updateNotes(eventId: String, notes: String?)
 
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun deleteEventById(id: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAlarms(alarms: List<CustomAlarmEntity>)
+
+    @Query("SELECT * FROM custom_alarms")
+    suspend fun getAllAlarmsList(): List<CustomAlarmEntity>
 
     /**
      * Automatic schedule clash detection query:
@@ -76,6 +99,9 @@ interface EventDao {
 interface MonitoredAppDao {
     @Query("SELECT * FROM monitored_apps")
     fun getAllMonitoredApps(): Flow<List<MonitoredAppEntity>>
+
+    @Query("SELECT * FROM monitored_apps")
+    suspend fun getAllMonitoredAppsList(): List<MonitoredAppEntity>
 
     @Query("SELECT * FROM monitored_apps WHERE isEnabled = 1")
     suspend fun getEnabledApps(): List<MonitoredAppEntity>

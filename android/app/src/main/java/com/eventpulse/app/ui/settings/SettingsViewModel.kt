@@ -1,19 +1,21 @@
 package com.eventpulse.app.ui.settings
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eventpulse.app.alarm.AlarmReceiver
-import com.eventpulse.app.alarm.AlarmScheduler
 import com.eventpulse.app.capture.EventNotificationListener
-import com.eventpulse.app.data.local.CustomAlarmEntity
 import com.eventpulse.app.data.local.EventEntity
 import com.eventpulse.app.data.local.MonitoredAppEntity
 import com.eventpulse.app.data.local.StudentProfile
@@ -58,7 +60,7 @@ class SettingsViewModel @Inject constructor(
     private val repository: EventRepository
 ) : ViewModel() {
 
-    private val prefs = context.getSharedPreferences("eventpulse_settings", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     val monitoredApps: StateFlow<List<MonitoredAppEntity>> = repository.getMonitoredApps()
         .stateIn(
@@ -79,31 +81,64 @@ class SettingsViewModel @Inject constructor(
     private val _fsiPermitted = MutableStateFlow(checkFsiPermission())
     val fsiPermitted: StateFlow<Boolean> = _fsiPermitted.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(
-        try {
-            ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
-        } catch (e: Exception) {
-            ThemeMode.SYSTEM
-        }
-    )
+    private val _postNotificationsPermitted = MutableStateFlow(checkPostNotificationsPermission())
+    val postNotificationsPermitted: StateFlow<Boolean> = _postNotificationsPermitted.asStateFlow()
+
+    private val _isInitialPrefsLoaded = MutableStateFlow(false)
+    val isInitialPrefsLoaded: StateFlow<Boolean> = _isInitialPrefsLoaded.asStateFlow()
+
+    private val _hasCompletedOnboarding = MutableStateFlow(false)
+    val hasCompletedOnboarding: StateFlow<Boolean> = _hasCompletedOnboarding.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _stage1OffsetMinutes = MutableStateFlow(120)
+    val stage1OffsetMinutes: StateFlow<Int> = _stage1OffsetMinutes.asStateFlow()
+
+    private val _stage2OffsetMinutes = MutableStateFlow(60)
+    val stage2OffsetMinutes: StateFlow<Int> = _stage2OffsetMinutes.asStateFlow()
+
+    private val _disclosureAcknowledged = MutableStateFlow(false)
+    val disclosureAcknowledged: StateFlow<Boolean> = _disclosureAcknowledged.asStateFlow()
+
+    private val _studentProfile = MutableStateFlow(StudentProfile())
+    val studentProfile: StateFlow<StudentProfile> = _studentProfile.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loadedTheme = try {
+                ThemeMode.valueOf(
+                    prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
+                )
+            } catch (_: Exception) {
+                ThemeMode.SYSTEM
+            }
+            val onboardingDone = prefs.getBoolean(KEY_HAS_COMPLETED_ONBOARDING, false)
+            val stage1 = prefs.getInt(KEY_STAGE1_OFFSET, 120)
+            val stage2 = prefs.getInt(KEY_STAGE2_OFFSET, 60)
+            val disclosure = prefs.getBoolean(KEY_DISCLOSURE_ACK, false)
+            val loadedProfile = StudentProfilePrefs.load(context)
+
+            _themeMode.value = loadedTheme
+            _hasCompletedOnboarding.value = onboardingDone
+            _stage1OffsetMinutes.value = stage1
+            _stage2OffsetMinutes.value = stage2
+            _disclosureAcknowledged.value = disclosure
+            _studentProfile.value = loadedProfile
+            _isInitialPrefsLoaded.value = true
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) {
-        prefs.edit().putString("theme_mode", mode.name).apply()
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _themeMode.value = mode
     }
 
-    private val _stage1OffsetMinutes = MutableStateFlow(prefs.getInt("stage1_offset", 120))
-    val stage1OffsetMinutes: StateFlow<Int> = _stage1OffsetMinutes.asStateFlow()
-
-    private val _stage2OffsetMinutes = MutableStateFlow(prefs.getInt("stage2_offset", 60))
-    val stage2OffsetMinutes: StateFlow<Int> = _stage2OffsetMinutes.asStateFlow()
-
-    private val _disclosureAcknowledged = MutableStateFlow(prefs.getBoolean("disclosure_ack", false))
-    val disclosureAcknowledged: StateFlow<Boolean> = _disclosureAcknowledged.asStateFlow()
-
-    private val _studentProfile = MutableStateFlow(StudentProfilePrefs.load(context))
-    val studentProfile: StateFlow<StudentProfile> = _studentProfile.asStateFlow()
+    fun completeOnboarding() {
+        prefs.edit().putBoolean(KEY_HAS_COMPLETED_ONBOARDING, true).apply()
+        _hasCompletedOnboarding.value = true
+    }
 
     fun updateStudentProfile(
         branch: String = _studentProfile.value.branch,
@@ -122,17 +157,17 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun acknowledgeDisclosure() {
-        prefs.edit().putBoolean("disclosure_ack", true).apply()
+        prefs.edit().putBoolean(KEY_DISCLOSURE_ACK, true).apply()
         _disclosureAcknowledged.value = true
     }
 
     fun setStage1Offset(minutes: Int) {
-        prefs.edit().putInt("stage1_offset", minutes).apply()
+        prefs.edit().putInt(KEY_STAGE1_OFFSET, minutes).apply()
         _stage1OffsetMinutes.value = minutes
     }
 
     fun setStage2Offset(minutes: Int) {
-        prefs.edit().putInt("stage2_offset", minutes).apply()
+        prefs.edit().putInt(KEY_STAGE2_OFFSET, minutes).apply()
         _stage2OffsetMinutes.value = minutes
     }
 
@@ -141,6 +176,7 @@ class SettingsViewModel @Inject constructor(
         _notificationAccessPermitted.value = notifGranted
         _exactAlarmPermitted.value = checkExactAlarmPermission()
         _fsiPermitted.value = checkFsiPermission()
+        _postNotificationsPermitted.value = checkPostNotificationsPermission()
 
         if (notifGranted) {
             try {
@@ -151,6 +187,26 @@ class SettingsViewModel @Inject constructor(
                 // Best-effort service rebind
             }
         }
+    }
+
+    private fun checkPostNotificationsPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    companion object {
+        const val PREFS_NAME = "eventpulse_settings"
+        const val KEY_HAS_COMPLETED_ONBOARDING = "has_completed_onboarding"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_STAGE1_OFFSET = "stage1_offset"
+        private const val KEY_STAGE2_OFFSET = "stage2_offset"
+        private const val KEY_DISCLOSURE_ACK = "disclosure_ack"
     }
 
     fun loadInstalledApps() {
@@ -412,6 +468,61 @@ class SettingsViewModel @Inject constructor(
                     putExtra("APPLY_URL", sampleEvent.applyUrl ?: "")
                 }
                 context.sendBroadcast(testIntent)
+            }
+        }
+    }
+
+    private val _backupStatus = MutableStateFlow<Pair<Boolean, String>?>(null)
+    val backupStatus: StateFlow<Pair<Boolean, String>?> = _backupStatus.asStateFlow()
+
+    fun clearBackupStatus() {
+        _backupStatus.value = null
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = repository.exportBackupJson()
+                    val outputStream = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Could not open destination file")
+                    outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        writer.write(json)
+                    }
+                    "Backup exported successfully"
+                }
+            }
+            _backupStatus.value = outcome.fold(
+                onSuccess = { true to it },
+                onFailure = { false to "Export failed: ${it.localizedMessage ?: "Unknown error"}" }
+            )
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val inputStream = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Could not read selected file")
+                    val rawJson = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    repository.importBackupJson(
+                        rawJson = rawJson,
+                        stage1Minutes = _stage1OffsetMinutes.value,
+                        stage2Minutes = _stage2OffsetMinutes.value
+                    )
+                }
+            }
+            outcome.onSuccess { summary ->
+                _studentProfile.value = StudentProfilePrefs.load(context)
+                val details = buildList {
+                    add("${summary.eventsRestored} deadline(s)")
+                    if (summary.monitoredAppsRestored > 0) add("${summary.monitoredAppsRestored} app(s)")
+                    if (summary.profileRestored) add("profile")
+                }.joinToString(", ")
+                _backupStatus.value = true to "Restored $details"
+            }.onFailure { err ->
+                _backupStatus.value = false to "Import failed: ${err.localizedMessage ?: "Invalid backup JSON"}"
             }
         }
     }

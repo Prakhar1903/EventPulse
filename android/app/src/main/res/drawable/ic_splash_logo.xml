@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EventPulse Android 12+ Splash Screen Icon
+  288dp canvas with ~108dp inner artwork centered inside the circular safe zone
+  so OEM circular masks never clip the pulse arcs or lightning bolt.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- Subtle outer cyan halo ring -->
+    <path
+        android:fillColor="#2438BDF8"
+        android:pathData="M144,82
+            a62,62 0 1,0 0,124
+            a62,62 0 1,0 0,-124z" />
+
+    <!-- Main circular dark navy medallion (108dp diameter) -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M144,90
+            a54,54 0 1,0 0,108
+            a54,54 0 1,0 0,-108z" />
+
+    <!-- Top-right pulse arc (#38BDF8) -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="
+            M144,99
+            A45,45 0 0,1 189,144
+            L182,144
+            A38,38 0 0,0 144,106
+            Z" />
+
+    <!-- Bottom-left pulse arc (#818CF8) -->
+    <path
+        android:fillColor="#818CF8"
+        android:pathData="
+            M144,189
+            A45,45 0 0,1 99,144
+            L106,144
+            A38,38 0 0,0 144,182
+            Z" />
+
+    <!-- Centered lightning bolt -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="
+            M155,113
+            L129,146
+            L144,146
+            L133,175
+            L159,142
+            L144,142
+            Z" />
+
+</vector>

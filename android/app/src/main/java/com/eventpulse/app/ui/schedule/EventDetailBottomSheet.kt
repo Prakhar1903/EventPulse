@@ -25,8 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AlarmAdd
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
@@ -34,10 +36,12 @@ import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eventpulse.app.data.local.CustomAlarmEntity
 import com.eventpulse.app.data.local.EventEntity
+import com.eventpulse.app.data.local.PlacementStage
 import com.eventpulse.app.data.local.StudentProfile
 import com.eventpulse.app.ui.theme.LocalDarkTheme
 import com.eventpulse.app.ui.theme.SemanticPillColors
@@ -85,8 +90,10 @@ fun EventDetailBottomSheet(
     studentProfile: StudentProfile,
     onDismiss: () -> Unit,
     onToggleApplied: () -> Unit,
+    onSelectStage: (PlacementStage) -> Unit,
     onOpenCustomAlarmPicker: () -> Unit,
     onSaveNotes: (String?) -> Unit,
+    onArchiveOrRestore: () -> Unit,
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
@@ -386,6 +393,57 @@ fun EventDetailBottomSheet(
             }
 
             // Sheet Action Buttons
+            val currentStage = PlacementStage.fromKey(item.pipelineStage, item.isApplied)
+            if (isDrive) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Placement Stage",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PlacementStage.values().forEach { stage ->
+                            FilterChip(
+                                selected = stage == currentStage,
+                                onClick = { onSelectStage(stage) },
+                                label = { Text(stage.displayLabel, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(9.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (item.isPendingAi) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SemanticPillColors.warningContainer(isDark))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        tint = SemanticPillColors.warningContent(isDark),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Waiting for network — Gemini will refine details automatically",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = SemanticPillColors.warningContent(isDark)
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -417,7 +475,7 @@ fun EventDetailBottomSheet(
                     modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    colors = if (item.isApplied) {
+                    colors = if (currentStage.isTrackedActiveSubmission) {
                         ButtonDefaults.outlinedButtonColors(
                             containerColor = SemanticPillColors.appliedContainer(isDark),
                             contentColor = SemanticPillColors.appliedContent(isDark)
@@ -429,7 +487,7 @@ fun EventDetailBottomSheet(
                     Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (item.isApplied) "Applied" else "Mark Applied",
+                        text = if (isDrive && currentStage != PlacementStage.SAVED) currentStage.displayLabel else if (item.isApplied) "Applied" else "Mark Applied",
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -437,6 +495,7 @@ fun EventDetailBottomSheet(
                 }
             }
 
+            val isArchived = item.status == "archived" || item.deadlineTimestamp <= nowMillis
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -456,22 +515,34 @@ fun EventDetailBottomSheet(
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text("Calendar", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 OutlinedButton(
-                    onClick = { IcsGenerator.shareIcsInvite(context, item) },
+                    onClick = {
+                        onArchiveOrRestore()
+                        onDismiss()
+                    },
                     modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(
+                        imageVector = if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Share .ics", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = if (isArchived) "Restore" else "Archive",
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
@@ -479,17 +550,28 @@ fun EventDetailBottomSheet(
                         onDelete()
                         onDismiss()
                     },
-                    modifier = Modifier.weight(0.9f).heightIn(min = 40.dp),
+                    modifier = Modifier.weight(0.95f).heightIn(min = 40.dp),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = SemanticPillColors.criticalContent(isDark)
                     )
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text("Delete", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+
+            OutlinedButton(
+                onClick = { IcsGenerator.shareIcsInvite(context, item) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Share .ics Calendar File", fontSize = 12.sp)
             }
         }
     }

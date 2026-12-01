@@ -55,7 +55,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.EventPulse">
+            android:theme="@style/Theme.EventPulse.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -68,6 +68,10 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Lockscreen Full-Screen Alarm Activity (adaptive orientation for Android 16) -->
@@ -79,6 +83,14 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:theme="@style/Theme.EventPulse.AlarmActivity" />
+
+        <!-- Translucent 1-Tap Home Screen Camera Bridge -->
+        <activity
+            android:name=".ui.capture.QuickSnapActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.EventPulse.Translucent" />
 
         <!-- User-Configurable Notification Listener Service -->
         <service
@@ -119,6 +131,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_deadline_widget_info" />
+        </receiver>
+
+        <!-- Home Screen 1-Tap Quick Snap Camera Widget -->
+        <receiver
+            android:name=".widget.QuickScanWidgetProvider"
+            android:exported="false"
+            android:label="Quick Snap Camera">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_scan_widget_info" />
         </receiver>
 
     </application>

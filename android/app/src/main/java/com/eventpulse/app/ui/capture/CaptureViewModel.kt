@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
@@ -31,6 +32,7 @@ sealed class CaptureUiState {
         val detectedQrUrl: String? = null
     ) : CaptureUiState()
     data class Saved(val eventTitle: String) : CaptureUiState()
+    data class SavedQueuedOffline(val draftTitle: String) : CaptureUiState()
     data class Error(val message: String) : CaptureUiState()
 }
 
@@ -123,7 +125,18 @@ class CaptureViewModel @Inject constructor(
                     detectedQrUrl = qrUrl
                 )
             } else {
-                // Offline fallback via DeadlineParser
+                val err = result.exceptionOrNull()
+                if (!repository.isNetworkConnected() || err is IOException) {
+                    val draft = repository.queueOfflineScanDraft(
+                        rawText = text,
+                        sourceType = sourceType,
+                        qrUrl = qrUrl,
+                        imageBase64 = imageBase64
+                    )
+                    _uiState.value = CaptureUiState.SavedQueuedOffline(draft.title)
+                    return@launch
+                }
+                // Non-network failure fallback via local DeadlineParser
                 val parsed = DeadlineParser.parse(text.take(60), text)
                 if (parsed != null) {
                     val fallbackDto = ExtractedEventDto(
