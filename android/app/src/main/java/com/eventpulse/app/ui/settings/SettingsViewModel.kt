@@ -11,7 +11,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eventpulse.app.alarm.AlarmReceiver
+import com.eventpulse.app.alarm.AlarmScheduler
 import com.eventpulse.app.capture.EventNotificationListener
+import com.eventpulse.app.data.local.CustomAlarmEntity
 import com.eventpulse.app.data.local.EventEntity
 import com.eventpulse.app.data.local.MonitoredAppEntity
 import com.eventpulse.app.data.local.StudentProfile
@@ -216,6 +218,46 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.removeMonitoredApp(packageName)
         }
+    }
+
+    fun scheduleThirtySecondTestDrive(): String {
+        val now = System.currentTimeMillis()
+        val alarmTriggerMillis = now + 30_000L
+        val driveDeadlineMillis = now + 90_000L
+        val eventId = "test_drive_30s_${now}"
+        val realDrive = EventEntity(
+            id = eventId,
+            title = "Atlassian Software Engineer Drive",
+            organizer = "Atlassian Campus Hiring",
+            eventType = "placement",
+            deadlineTimestamp = driveDeadlineMillis,
+            deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(driveDeadlineMillis),
+            registrationDeadlineIso = Instant.ofEpochMilli(driveDeadlineMillis).toString(),
+            eventStartIso = Instant.ofEpochMilli(driveDeadlineMillis + 86_400_000L).toString(),
+            venue = "Online HackerRank Assessment",
+            applyUrl = "https://www.atlassian.com/company/careers/students",
+            eligibility = "B.Tech CSE/IT/ECE • 7.0+ CGPA • Zero Backlogs",
+            packageInfo = "₹28 LPA CTC",
+            description = "Campus recruitment registration closes shortly. Complete portal application before cutoff.",
+            rawSnippet = "Placement Drive Alert: Atlassian Software Engineer Drive registration closes shortly. CTC ₹28 LPA.",
+            tags = "Placement,Drive,SDE,₹28 LPA",
+            status = "scheduled",
+            confidence = 0.99f,
+            extractedVia = "placement_simulator"
+        )
+        viewModelScope.launch {
+            repository.saveEventAndScheduleAlarms(
+                event = realDrive,
+                stage1Minutes = _stage1OffsetMinutes.value,
+                stage2Minutes = _stage2OffsetMinutes.value
+            )
+            repository.scheduleCustomAlarm(
+                event = realDrive,
+                triggerTimestamp = alarmTriggerMillis,
+                label = "FINAL DEADLINE ALERT"
+            )
+        }
+        return DateTimeUtils.formatTime(alarmTriggerMillis)
     }
 
     fun simulateSampleEvent(preset: SimulatorPreset, triggerAlarmNow: Boolean = true) {

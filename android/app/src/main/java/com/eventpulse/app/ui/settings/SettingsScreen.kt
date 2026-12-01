@@ -922,6 +922,28 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Button(
+                                onClick = {
+                                    val formattedTime = viewModel.scheduleThirtySecondTestDrive()
+                                    simulationTriggeredMessage = "Drive added to Schedule — alarm rings at $formattedTime (30s)"
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Outlined.AlarmOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Add Test Drive (Alarm in 30s)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
                             SimulatorPreset.values().forEach { preset ->
                                 OutlinedButton(
                                     onClick = {
