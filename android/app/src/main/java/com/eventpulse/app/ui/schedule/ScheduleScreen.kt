@@ -220,6 +220,8 @@ private fun shareDeadlineSummary(context: Context, item: EventEntity) {
 fun ScheduleScreen(
     viewModel: ScheduleViewModel,
     modifier: Modifier = Modifier,
+    initialDetailEventId: String? = null,
+    onConsumeInitialDetailEvent: () -> Unit = {},
     onNavigateToCapture: () -> Unit = {},
     onNavigateToDiscover: () -> Unit = {}
 ) {
@@ -253,6 +255,13 @@ fun ScheduleScreen(
 
     var selectedDetailEventId by remember { mutableStateOf<String?>(null) }
     var clockPickerTargetItem by remember { mutableStateOf<EventEntity?>(null) }
+
+    LaunchedEffect(initialDetailEventId) {
+        if (initialDetailEventId != null) {
+            selectedDetailEventId = initialDetailEventId
+            onConsumeInitialDetailEvent()
+        }
+    }
 
     val sectionPool = when (selectedSection) {
         ScheduleSection.DRIVES -> drivesList

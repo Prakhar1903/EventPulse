@@ -5,11 +5,12 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EventDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertEvent(event: EventEntity)
 
     @Update
@@ -24,7 +25,7 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE status = 'scheduled' AND deadlineTimestamp > :now ORDER BY deadlineTimestamp ASC")
     fun getActiveUpcomingEvents(now: Long): Flow<List<EventEntity>>
 
-    @Query("SELECT * FROM events WHERE status = 'scheduled' AND deadlineTimestamp > :now")
+    @Query("SELECT * FROM events WHERE status = 'scheduled' AND deadlineTimestamp > :now ORDER BY deadlineTimestamp ASC")
     suspend fun getActiveUpcomingEventsList(now: Long): List<EventEntity>
 
     @Query("SELECT * FROM events WHERE id = :id LIMIT 1")
@@ -85,7 +86,7 @@ interface MonitoredAppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertApp(app: MonitoredAppEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(apps: List<MonitoredAppEntity>)
 
     @Query("DELETE FROM monitored_apps WHERE packageName = :packageName")

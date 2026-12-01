@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,16 @@ plugins {
     id("com.google.dagger.hilt.android")
     id("com.google.devtools.ksp")
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val rawDebugBaseUrl = localProps.getProperty("DEBUG_BASE_URL")?.trim().orEmpty()
+    .ifBlank { "http://10.0.2.2:3000/api/v1/" }
+val debugBaseUrl = if (rawDebugBaseUrl.endsWith("/")) rawDebugBaseUrl else "$rawDebugBaseUrl/"
 
 android {
     namespace = "com.eventpulse.app"
@@ -25,7 +37,7 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:3000/api/v1/\"")
+            buildConfigField("String", "BASE_URL", "\"$debugBaseUrl\"")
             isDebuggable = true
         }
         release {

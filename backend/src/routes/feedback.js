@@ -5,8 +5,8 @@ import { randomUUID } from 'crypto';
 export const feedbackRouter = Router();
 
 const feedbackSchema = z.object({
-  eventId: z.string().nullable().optional(),
-  rawContentSnippet: z.string().min(1),
+  eventId: z.string().max(128).nullable().optional(),
+  rawContentSnippet: z.string().min(1).max(2000),
   reportedIssue: z.enum([
     'wrong_deadline',
     'wrong_company',
@@ -17,7 +17,7 @@ const feedbackSchema = z.object({
   ]),
   extractedData: z.record(z.any()),
   userCorrections: z.record(z.any()).nullable().optional(),
-  comments: z.string().nullable().optional()
+  comments: z.string().max(1000).nullable().optional()
 });
 
 feedbackRouter.post('/', (req, res) => {

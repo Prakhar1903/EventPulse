@@ -2,6 +2,8 @@ import { Router } from 'express';
 
 export const discoverRouter = Router();
 
+const SERVER_BOOT_MS = Date.now();
+
 export const CURATED_EVENTS = [
   {
     id: "disc-001",
@@ -203,15 +205,25 @@ export const CURATED_EVENTS = [
 discoverRouter.get('/', (req, res) => {
   const { tags, category, page = 1, limit = 20 } = req.query;
 
-  let results = [...CURATED_EVENTS];
+  // Shift curated deadlines forward by elapsed uptime so long-running Render instances never serve stale dates
+  const driftMs = Math.max(0, Date.now() - SERVER_BOOT_MS);
+  let results = CURATED_EVENTS.map(event => ({
+    ...event,
+    registrationDeadlineIso: new Date(Date.parse(event.registrationDeadlineIso) + driftMs).toISOString(),
+    eventStartIso: event.eventStartIso
+      ? new Date(Date.parse(event.eventStartIso) + driftMs).toISOString()
+      : null
+  }));
 
-  if (category && category !== 'all') {
-    results = results.filter(e => e.category.toLowerCase() === category.toLowerCase());
+  const normalizedCategory = typeof category === 'string' ? category.trim().toLowerCase() : '';
+  if (normalizedCategory && normalizedCategory !== 'all') {
+    results = results.filter(e => e.category.toLowerCase() === normalizedCategory);
   }
 
-  // Interest-tag ranking: items matching more user tags rank higher
-  if (tags) {
-    const userTags = tags.split(',').map(t => t.trim().toLowerCase());
+  // Interest-tag ranking: guard repeated ?tags=a&tags=b array parameters safely
+  const rawTags = Array.isArray(tags) ? tags.join(',') : (typeof tags === 'string' ? tags : '');
+  if (rawTags.trim().length > 0) {
+    const userTags = rawTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
     results.sort((a, b) => {
       const matchA = a.tags.filter(t => userTags.includes(t.toLowerCase())).length;
       const matchB = b.tags.filter(t => userTags.includes(t.toLowerCase())).length;
@@ -219,8 +231,8 @@ discoverRouter.get('/', (req, res) => {
     });
   }
 
-  const pageNum = parseInt(page, 10) || 1;
-  const limitNum = parseInt(limit, 10) || 20;
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
   const start = (pageNum - 1) * limitNum;
   const paginated = results.slice(start, start + limitNum);
 

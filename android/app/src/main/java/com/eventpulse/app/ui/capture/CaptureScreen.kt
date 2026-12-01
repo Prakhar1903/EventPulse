@@ -59,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.eventpulse.app.data.local.EventEntity
 import com.eventpulse.app.ui.components.ClashBanner
 import com.eventpulse.app.ui.components.ReportAiDialog
 import com.eventpulse.app.ui.theme.LocalDarkTheme
@@ -81,16 +83,18 @@ import java.io.File
 @Composable
 fun CaptureScreen(
     viewModel: CaptureViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClashClick: (EventEntity) -> Unit = {},
+    onShowSnackbar: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDark = LocalDarkTheme.current
     val clipboardManager = LocalClipboardManager.current
     val uiState by viewModel.uiState.collectAsState()
-    var inputText by remember { mutableStateOf("") }
+    var inputText by rememberSaveable { mutableStateOf("") }
     var showReportDialog by remember { mutableStateOf(false) }
-    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var samplesExpanded by remember { mutableStateOf(false) }
+    var tempCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var samplesExpanded by rememberSaveable { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -147,13 +151,12 @@ fun CaptureScreen(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Add Deadline",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
                     text = "Scan a notice poster or paste announcement details.",
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -210,9 +213,9 @@ fun CaptureScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 42.dp),
+                                .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -233,10 +236,10 @@ fun CaptureScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 42.dp),
+                                .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -318,7 +321,7 @@ fun CaptureScreen(
                         enabled = inputText.isNotBlank(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 44.dp),
+                            .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     ) {
@@ -412,7 +415,10 @@ fun CaptureScreen(
 
                 is CaptureUiState.Review -> {
                     val extracted = state.extracted
-                    ClashBanner(clashingEvents = state.clashes)
+                    ClashBanner(
+                        clashingEvents = state.clashes,
+                        onEventClick = onClashClick
+                    )
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -485,14 +491,27 @@ fun CaptureScreen(
                                     text = extracted.title,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (extracted.organizer.isNotBlank()) {
                                     Text(
                                         text = extracted.organizer,
                                         fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+
+                            val formattedCutoff = remember(extracted.registrationDeadlineIso) {
+                                try {
+                                    val millis = java.time.Instant.parse(extracted.registrationDeadlineIso).toEpochMilli()
+                                    DateTimeUtils.formatDeadlineDisplay(millis)
+                                } catch (_: Exception) {
+                                    DateTimeUtils.formatDiscoverDate(extracted.registrationDeadlineIso)
                                 }
                             }
 
@@ -511,10 +530,12 @@ fun CaptureScreen(
                                     tint = SemanticPillColors.safeContent(isDark)
                                 )
                                 Text(
-                                    text = "Cutoff: ${DateTimeUtils.formatDiscoverDate(extracted.registrationDeadlineIso)}",
+                                    text = "Cutoff: $formattedCutoff",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = SemanticPillColors.safeContent(isDark)
+                                    color = SemanticPillColors.safeContent(isDark),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -591,19 +612,21 @@ fun CaptureScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Button(
-                                    onClick = { viewModel.saveEvent(extracted, state.rawSnippet) },
+                                    onClick = {
+                                        viewModel.saveEvent(extracted, state.rawSnippet)
+                                        onShowSnackbar("Deadline saved & alarms scheduled")
+                                    },
                                     modifier = Modifier
                                         .weight(1.15f)
-                                        .heightIn(min = 42.dp),
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                 ) {
                                     Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = "Save & Set Alarms",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -613,16 +636,17 @@ fun CaptureScreen(
                                     onClick = { showReportDialog = true },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 42.dp),
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                 ) {
                                     Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "Report AI Issue",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -639,6 +663,7 @@ fun CaptureScreen(
                             onSubmit = { issue, comments ->
                                 viewModel.reportAiIssue(state.rawSnippet, issue, comments, extracted)
                                 showReportDialog = false
+                                onShowSnackbar("AI feedback sent")
                             }
                         )
                     }

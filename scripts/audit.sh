@@ -49,10 +49,10 @@ fi
 
 # 4. Check for hardcoded API keys or ngrok URLs in android/
 echo -n "4. Checking for hardcoded keys and ngrok URLs in android/... "
-NGROK_HITS=$(grep -rnE "ngrok" android/ || true)
-if [ -n "$NGROK_HITS" ]; then
-    echo -e "${RED}FAILED (Found ngrok URL)${NC}"
-    echo "$NGROK_HITS"
+KEY_OR_NGROK_HITS=$(grep -rnE "(ngrok|AIza[0-9A-Za-z_-]{35}|AQ\.[A-Za-z0-9._-]{20,})" android/app/src/ android/app/build.gradle.kts || true)
+if [ -n "$KEY_OR_NGROK_HITS" ]; then
+    echo -e "${RED}FAILED (Found hardcoded key or ngrok URL)${NC}"
+    echo "$KEY_OR_NGROK_HITS"
     ERRORS=$((ERRORS + 1))
 else
     echo -e "${GREEN}PASSED${NC}"

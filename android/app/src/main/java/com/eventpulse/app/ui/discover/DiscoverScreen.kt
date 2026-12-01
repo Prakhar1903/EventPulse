@@ -229,6 +229,7 @@ fun DiscoverScreen(
                         )
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
             }
 
             when (val state = uiState) {
@@ -313,6 +314,19 @@ fun DiscoverScreen(
     }
 }
 
+private fun extractOrganizerInitials(organizer: String): String {
+    val skipWords = setOf("of", "and", "the", "for", "&")
+    val words = organizer
+        .trim()
+        .split(Regex("""[\s/&\-]+"""))
+        .filter { it.isNotBlank() && it.lowercase(Locale.getDefault()) !in skipWords }
+    return when {
+        words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase(Locale.getDefault())
+        words.size == 1 -> words[0].take(2).uppercase(Locale.getDefault())
+        else -> organizer.trim().take(2).uppercase(Locale.getDefault()).ifBlank { "EP" }
+    }
+}
+
 @Composable
 fun DiscoverEventCard(
     event: DiscoverEventDto,
@@ -351,7 +365,7 @@ fun DiscoverEventCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = event.organizer.take(2).uppercase(),
+                            text = extractOrganizerInitials(event.organizer),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

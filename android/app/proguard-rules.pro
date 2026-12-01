@@ -3,8 +3,9 @@
 # Keep Retrofit DTOs and API interfaces
 -keepclassmembers class com.eventpulse.app.data.remote.** { *; }
 -keep class com.eventpulse.app.data.remote.** { *; }
--keepattributes Signature
+-keepattributes Signature,EnclosingMethod,InnerClasses
 -keepattributes *Annotation*
+-keep class kotlin.Metadata { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }
@@ -22,11 +23,14 @@
 -keep interface com.google.mlkit.** { *; }
 -dontwarn com.google.mlkit.**
 
-# Keep Dagger Hilt
+# Keep Dagger Hilt & Hilt WorkManager factories
 -keep class * extends dagger.hilt.internal.GeneratedComponentManager { *; }
+-keep class androidx.hilt.work.** { *; }
+-keep class androidx.work.WorkerParameters { *; }
 -keepclassmembers class * {
     @dagger.hilt.android.HiltAndroidApp *;
     @dagger.hilt.android.AndroidEntryPoint *;
+    @dagger.assisted.AssistedInject <init>(...);
 }
 
 # Keep WorkManager workers

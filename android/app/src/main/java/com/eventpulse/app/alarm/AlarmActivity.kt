@@ -160,9 +160,10 @@ class AlarmActivity : AppCompatActivity() {
         layoutSliderContainer.post {
             val containerWidth = layoutSliderContainer.width
             val thumbWidth = layoutSliderThumb.width
+            val marginPx = 8f * resources.displayMetrics.density
             initialX = (containerWidth - thumbWidth) / 2f
             layoutSliderThumb.x = initialX
-            maxSlideDistance = (containerWidth - thumbWidth) / 2f - 8f
+            maxSlideDistance = ((containerWidth - thumbWidth) / 2f - marginPx).coerceAtLeast(1f)
         }
 
         layoutSliderThumb.setOnTouchListener { view, event ->
@@ -199,7 +200,7 @@ class AlarmActivity : AppCompatActivity() {
                     true
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     val currentOffset = view.x - initialX
                     val threshold = maxSlideDistance * 0.65f
 
@@ -222,24 +223,37 @@ class AlarmActivity : AppCompatActivity() {
                     true
                 }
 
+                MotionEvent.ACTION_CANCEL -> {
+                    view.animate()
+                        .x(initialX)
+                        .setInterpolator(OvershootInterpolator())
+                        .setDuration(220)
+                        .start()
+                    ivThumbIcon.animate().rotation(0f).setDuration(200).start()
+                    tvSliderLeftLabel.animate().alpha(1f).setDuration(180).start()
+                    tvSliderRightLabel.animate().alpha(1f).setDuration(180).start()
+                    true
+                }
+
                 else -> false
             }
         }
 
-        // Open registration portal dynamically without hardcoding
-        btnOpenPortal.setOnClickListener {
-            stopAlarm()
-            if (applyUrl.isNotBlank()) {
+        // Hide portal button cleanly when no applyUrl was extracted
+        if (applyUrl.isBlank()) {
+            btnOpenPortal.visibility = View.GONE
+        } else {
+            btnOpenPortal.visibility = View.VISIBLE
+            btnOpenPortal.setOnClickListener {
+                stopAlarm()
                 try {
                     val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(applyUrl))
                     startActivity(browserIntent)
                 } catch (e: Exception) {
                     Toast.makeText(this, "Could not open URL: $applyUrl", Toast.LENGTH_SHORT).show()
                 }
-            } else {
-                Toast.makeText(this, "No registration link found for this event", Toast.LENGTH_SHORT).show()
+                finish()
             }
-            finish()
         }
 
         startAlarmSound()

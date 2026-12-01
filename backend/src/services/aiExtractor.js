@@ -1,4 +1,52 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { z } from 'zod';
+
+const geminiOutputSchema = z.object({
+  isEventOrDeadline: z.boolean().nullish().transform((v) => v ?? true),
+  title: z.string().nullish().transform((v) => (v && v.trim()) || 'New Event Notification'),
+  organizer: z.string().nullish().transform((v) => (v && v.trim()) || 'Campus / Community Organizer'),
+  category: z.enum([
+    'placement', 'hackathon', 'workshop', 'exam',
+    'assignment', 'contest', 'career_fair', 'other'
+  ]).catch('other'),
+  eventStartIso: z.string().nullable().optional().default(null),
+  eventEndIso: z.string().nullable().optional().default(null),
+  registrationDeadlineIso: z.string().nullish().transform((v) => v || new Date(Date.now() + 24 * 3600 * 1000).toISOString()),
+  venue: z.string().nullable().optional().default(null),
+  applyUrl: z.string().nullable().optional().default(null),
+  eligibility: z.string().nullable().optional().default(null),
+  packageInfo: z.string().nullable().optional().default(null),
+  tags: z.array(z.string()).nullish().transform((v) => v ?? []),
+  confidence: z.number().min(0).max(1).nullish().transform((v) => v ?? 0.8)
+});
+
+function buildFallbackTitle(text) {
+  const firstLine = (text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean) || '';
+  const stripped = firstLine
+    .replace(/^(?:placement\s+alert|academic\s+notice|urgent\s+notice|update|reminder)\s*:\s*/i, '')
+    .trim();
+  const sentence = (stripped || firstLine).split(/[.!?](?:\s|$)/)[0].trim();
+  if (!sentence) return 'New Event Notification';
+  if (sentence.length <= 52) return sentence;
+  const wordTrimmed = sentence.slice(0, 52).replace(/\s+\S*$/, '').trim();
+  return wordTrimmed || sentence.slice(0, 52).trim();
+}
+
+function parseReferenceDate(currentIsoTime) {
+  const parsed = new Date(currentIsoTime || Date.now());
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+function stripJsonFences(text) {
+  return text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
 
 let aiInstance = null;
 
@@ -21,7 +69,7 @@ export async function extractEventDetails({
   timezone = 'Asia/Kolkata'
 }) {
   const ai = getAIClient();
-  const referenceDate = new Date(currentIsoTime);
+  const referenceDate = parseReferenceDate(currentIsoTime);
 
   const systemInstruction = `You are EventPulse AI, an intelligent event deadline parser and noise filter for college and university students.
 Current Client Timestamp: ${referenceDate.toISOString()}
@@ -66,23 +114,34 @@ No markdown formatting, just pure JSON.`;
       }
     });
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
     let response;
-    if (imageBase64 && imageBase64.trim().length > 0) {
-      const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, '').trim();
-      const promptText = rawText && rawText.trim().length > 0
-        ? `Analyze this event poster/screenshot and extract all structured event details. Supplemental on-device OCR/QR context:\n${rawText}`
-        : 'Analyze this event poster/screenshot and extract all structured event details.';
-      response = await model.generateContent([
-        { inlineData: { data: cleanBase64, mimeType: imageMimeType || 'image/jpeg' } },
-        { text: promptText }
-      ]);
-    } else {
-      response = await model.generateContent(rawText);
+    try {
+      const requestOptions = { signal: controller.signal };
+      if (imageBase64 && imageBase64.trim().length > 0) {
+        const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, '').trim();
+        const promptText = rawText && rawText.trim().length > 0
+          ? `Analyze this event poster/screenshot and extract all structured event details. Supplemental on-device OCR/QR context:\n${rawText}`
+          : 'Analyze this event poster/screenshot and extract all structured event details.';
+        response = await model.generateContent(
+          [
+            { inlineData: { data: cleanBase64, mimeType: imageMimeType || 'image/jpeg' } },
+            { text: promptText }
+          ],
+          requestOptions
+        );
+      } else {
+        response = await model.generateContent(rawText, requestOptions);
+      }
+    } finally {
+      clearTimeout(timeoutId);
     }
 
-    const parsed = JSON.parse(response.response.text().trim());
+    const cleaned = stripJsonFences(response.response.text());
+    const validated = geminiOutputSchema.parse(JSON.parse(cleaned));
     return {
-      ...parsed,
+      ...validated,
       extractedVia: 'gemini'
     };
   } catch (error) {
@@ -100,16 +159,38 @@ function fallbackRegexExtraction(rawText = '', referenceDate = new Date()) {
   // Check if text looks like an event or notice
   const isLikelyEvent = /(?:deadline|apply|register|submission|hackathon|workshop|placement|drive|internship|contest|exam|quiz)/i.test(text);
 
-  // Extract URL
+  // Extract URL (trim trailing sentence punctuation)
   const urlMatch = text.match(/https?:\/\/[^\s<>"{}|\\^`]+/i);
-  const applyUrl = urlMatch ? urlMatch[0] : null;
+  const applyUrl = urlMatch ? urlMatch[0].replace(/[.,;:!?)]+$/, '') : null;
 
   // Extract Package / Stipend
   const pkgMatch = text.match(/(\d+(?:\.\d+)?\s*(?:LPA|lpa|CTC|ctc|k\/month|per month|Stipend))/i);
   const packageInfo = pkgMatch ? pkgMatch[0] : null;
 
-  // Default deadline 24h from reference time
+  // Parse basic relative day/time cues before defaulting +24h
   const defaultDeadline = new Date(referenceDate.getTime() + 24 * 60 * 60 * 1000);
+  const resolvedDeadline = new Date(referenceDate.getTime());
+  let matchedDateCue = false;
+  if (/\btomorrow\b/i.test(text)) {
+    resolvedDeadline.setDate(resolvedDeadline.getDate() + 1);
+    matchedDateCue = true;
+  } else if (/\btoday\b|\btonight\b/i.test(text)) {
+    matchedDateCue = true;
+  }
+  const timeMatch = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (timeMatch) {
+    let hour = parseInt(timeMatch[1], 10);
+    const minute = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
+    const ampm = timeMatch[3].toLowerCase();
+    if (ampm === 'pm' && hour < 12) hour += 12;
+    if (ampm === 'am' && hour === 12) hour = 0;
+    resolvedDeadline.setHours(hour, minute, 0, 0);
+    if (!matchedDateCue && resolvedDeadline.getTime() <= referenceDate.getTime()) {
+      resolvedDeadline.setDate(resolvedDeadline.getDate() + 1);
+    }
+    matchedDateCue = true;
+  }
+  const finalDeadline = matchedDateCue ? resolvedDeadline : defaultDeadline;
 
   // Determine category
   let category = 'other';
@@ -122,12 +203,12 @@ function fallbackRegexExtraction(rawText = '', referenceDate = new Date()) {
 
   return {
     isEventOrDeadline: isLikelyEvent,
-    title: text.slice(0, 50).trim() || 'New Event Notification',
+    title: buildFallbackTitle(text),
     organizer: 'Campus / Community Organizer',
     category,
     eventStartIso: null,
     eventEndIso: null,
-    registrationDeadlineIso: defaultDeadline.toISOString(),
+    registrationDeadlineIso: finalDeadline.toISOString(),
     venue: /online/i.test(text) ? 'Online' : null,
     applyUrl,
     eligibility: null,

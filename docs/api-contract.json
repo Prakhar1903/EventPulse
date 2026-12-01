@@ -203,7 +203,7 @@
           },
           "imageMimeType": {
             "type": ["string", "null"],
-            "enum": ["image/jpeg", "image/png", "image/webp", null],
+            "enum": ["image/jpeg", "image/png", "image/webp", "image/heic", null],
             "default": "image/jpeg",
             "description": "MIME type of the encoded image."
           },

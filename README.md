@@ -105,7 +105,7 @@ Health check: `GET http://localhost:3000/api/v1/health`
 
 ### 2. Android App
 
-Debug builds point `BuildConfig.BASE_URL` to `http://10.0.2.2:3000/api/v1/` for the Android Emulator.
+Debug builds default `BuildConfig.BASE_URL` to `http://10.0.2.2:3000/api/v1/` (Android Emulator) and can be overridden for physical devices in gitignored `android/local.properties` (`DEBUG_BASE_URL=http://<LAN_IP>:3000/api/v1/`). Release builds point to `https://eventpulse-api.onrender.com/api/v1/`.
 
 ```bash
 cd android
@@ -140,10 +140,12 @@ Start both the backend server and the Android Emulator (`Pixel_7_Pro`) together:
 
 ## Screenshots
 
-| Schedule | Event Detail Sheet | Capture | AI Review |
+### Light Mode
+| Schedule | Event Detail Sheet | Student Profile & Settings | App Picker |
 |---|---|---|---|
-| ![Schedule](docs/screenshots/01_schedule.png) | ![Detail Sheet](docs/screenshots/02_detail_sheet.png) | ![Capture](docs/screenshots/03_capture.png) | ![AI Review](docs/screenshots/04_capture_review.png) |
+| <img src="docs/screenshots/01_schedule.png" width="200" alt="Schedule (Light)" /> | <img src="docs/screenshots/02_detail_sheet.png" width="200" alt="Detail Sheet (Light)" /> | <img src="docs/screenshots/06_settings_profile.png" width="200" alt="Settings & Profile (Light)" /> | <img src="docs/screenshots/07_app_picker.png" width="200" alt="App Picker (Light)" /> |
 
-| Discover | Student Profile & Settings | App Picker | Full-Screen Alarm |
+### Dark Mode
+| Capture | AI Review | Discover | Full-Screen Alarm |
 |---|---|---|---|
-| ![Discover](docs/screenshots/05_discover.png) | ![Settings](docs/screenshots/06_settings_profile.png) | ![App Picker](docs/screenshots/07_app_picker.png) | ![Alarm](docs/screenshots/08_alarm_lockscreen.png) |
+| <img src="docs/screenshots/03_capture.png" width="200" alt="Capture (Dark)" /> | <img src="docs/screenshots/04_capture_review.png" width="200" alt="AI Review (Dark)" /> | <img src="docs/screenshots/05_discover.png" width="200" alt="Discover (Dark)" /> | <img src="docs/screenshots/08_alarm_lockscreen.png" width="200" alt="Alarm Lockscreen (Dark)" /> |

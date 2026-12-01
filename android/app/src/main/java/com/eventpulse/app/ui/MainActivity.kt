@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -46,15 +48,23 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,6 +107,9 @@ class MainActivity : ComponentActivity() {
     private val discoverViewModel: DiscoverViewModel by viewModels()
     private val settingsViewModel: SettingsViewModel by viewModels()
 
+    private val pendingTabOverride = mutableStateOf<NavigationTab?>(null)
+    private val pendingTabSignal = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -104,18 +117,8 @@ class MainActivity : ComponentActivity() {
         AlarmScheduler.initNotificationChannels(this)
 
         var initialTab = NavigationTab.SCHEDULE
-
-        if (intent?.action == Intent.ACTION_SEND) {
+        if (handleShareIntent(intent)) {
             initialTab = NavigationTab.CAPTURE
-            if (intent.type?.startsWith("text/") == true) {
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
-                    captureViewModel.processSharedText(sharedText)
-                }
-            } else if (intent.type?.startsWith("image/") == true) {
-                (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { imageUri ->
-                    captureViewModel.processImageUri(this, imageUri)
-                }
-            }
         }
 
         setContent {
@@ -146,6 +149,8 @@ class MainActivity : ComponentActivity() {
             EventPulseTheme(darkTheme = darkTheme) {
                 MainContent(
                     initialTab = initialTab,
+                    overrideTab = pendingTabOverride.value,
+                    overrideSignal = pendingTabSignal.intValue,
                     scheduleViewModel = scheduleViewModel,
                     captureViewModel = captureViewModel,
                     discoverViewModel = discoverViewModel,
@@ -158,31 +163,56 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == Intent.ACTION_SEND) {
-            if (intent.type?.startsWith("text/") == true) {
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
-                    captureViewModel.processSharedText(sharedText)
-                }
-            } else if (intent.type?.startsWith("image/") == true) {
-                (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { imageUri ->
-                    captureViewModel.processImageUri(this, imageUri)
-                }
+        if (handleShareIntent(intent)) {
+            pendingTabOverride.value = NavigationTab.CAPTURE
+            pendingTabSignal.intValue += 1
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleShareIntent(intent: Intent?): Boolean {
+        if (intent?.action != Intent.ACTION_SEND) return false
+        if (intent.type?.startsWith("text/") == true) {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText ->
+                captureViewModel.processSharedText(sharedText)
+            }
+        } else if (intent.type?.startsWith("image/") == true) {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { imageUri ->
+                captureViewModel.processImageUri(this, imageUri)
             }
         }
+        return true
     }
 }
 
 @Composable
 fun MainContent(
     initialTab: NavigationTab,
+    overrideTab: NavigationTab?,
+    overrideSignal: Int,
     scheduleViewModel: ScheduleViewModel,
     captureViewModel: CaptureViewModel,
     discoverViewModel: DiscoverViewModel,
     settingsViewModel: SettingsViewModel
 ) {
-    var selectedTab by remember { mutableStateOf(initialTab) }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    var pendingDetailEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(overrideSignal) {
+        if (overrideSignal > 0 && overrideTab != null) {
+            selectedTab = overrideTab
+        }
+    }
+
+    BackHandler(enabled = selectedTab != NavigationTab.SCHEDULE) {
+        selectedTab = NavigationTab.SCHEDULE
+    }
+
     val context = LocalContext.current
-    var quickCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var quickCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
     val quickTakePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -217,11 +247,12 @@ fun MainContent(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopBrandingBar()
         },
         floatingActionButton = {
-            if (selectedTab != NavigationTab.CAPTURE) {
+            if (selectedTab == NavigationTab.SCHEDULE || selectedTab == NavigationTab.DISCOVER) {
                 FloatingActionButton(
                     onClick = {
                         val permission = Manifest.permission.CAMERA
@@ -260,7 +291,7 @@ fun MainContent(
                             icon = {
                                 Icon(
                                     imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
+                                    contentDescription = null,
                                     modifier = Modifier.size(21.dp)
                                 )
                             },
@@ -295,15 +326,28 @@ fun MainContent(
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "TabContentTransition"
             ) { targetTab ->
-                when (targetTab) {
-                    NavigationTab.SCHEDULE -> ScheduleScreen(
-                        viewModel = scheduleViewModel,
-                        onNavigateToCapture = { selectedTab = NavigationTab.CAPTURE },
-                        onNavigateToDiscover = { selectedTab = NavigationTab.DISCOVER }
-                    )
-                    NavigationTab.CAPTURE -> CaptureScreen(viewModel = captureViewModel)
-                    NavigationTab.DISCOVER -> DiscoverScreen(viewModel = discoverViewModel)
-                    NavigationTab.SETTINGS -> SettingsScreen(viewModel = settingsViewModel)
+                saveableStateHolder.SaveableStateProvider(targetTab.name) {
+                    when (targetTab) {
+                        NavigationTab.SCHEDULE -> ScheduleScreen(
+                            viewModel = scheduleViewModel,
+                            initialDetailEventId = pendingDetailEventId,
+                            onConsumeInitialDetailEvent = { pendingDetailEventId = null },
+                            onNavigateToCapture = { selectedTab = NavigationTab.CAPTURE },
+                            onNavigateToDiscover = { selectedTab = NavigationTab.DISCOVER }
+                        )
+                        NavigationTab.CAPTURE -> CaptureScreen(
+                            viewModel = captureViewModel,
+                            onClashClick = { clash ->
+                                pendingDetailEventId = clash.id
+                                selectedTab = NavigationTab.SCHEDULE
+                            },
+                            onShowSnackbar = { msg ->
+                                coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
+                        )
+                        NavigationTab.DISCOVER -> DiscoverScreen(viewModel = discoverViewModel)
+                        NavigationTab.SETTINGS -> SettingsScreen(viewModel = settingsViewModel)
+                    }
                 }
             }
         }
@@ -323,8 +367,8 @@ fun TopBrandingBar() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(horizontal = 18.dp),
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -336,9 +380,8 @@ fun TopBrandingBar() {
                 )
                 Text(
                     text = "EventPulse",
-                    fontSize = 19.sp,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
             }
