@@ -44,6 +44,11 @@ class CaptureViewModel @Inject constructor(
 
     private val ocrProcessor = OcrProcessor()
 
+    override fun onCleared() {
+        ocrProcessor.close()
+        super.onCleared()
+    }
+
     fun processSharedText(text: String) {
         extractAi(text = text, sourceType = "paste")
     }

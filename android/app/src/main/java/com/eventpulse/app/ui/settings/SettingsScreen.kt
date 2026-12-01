@@ -425,6 +425,37 @@ fun SettingsScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Quick Presets",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple("Standard (2h + 1h)", 120, 60),
+                                Triple("Drive (12h + 2h)", 720, 120),
+                                Triple("Hackathon (24h + 6h)", 1440, 360)
+                            ).forEach { (label, s1, s2) ->
+                                val selected = stage1Offset == s1 && stage2Offset == s2
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        viewModel.setStage1Offset(s1)
+                                        viewModel.setStage2Offset(s2)
+                                    },
+                                    label = { Text(label, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                    }
+
                     ExposedDropdownMenuBox(
                         expanded = stage1Expanded,
                         onExpandedChange = { stage1Expanded = it }

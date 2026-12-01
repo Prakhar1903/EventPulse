@@ -53,6 +53,7 @@ class NotificationExtractionTest {
         assertTrue(NotificationTextHelper.isDriveOrInternshipNotice("Registered Drive: Infosys", "Closes today at 5 PM"))
         assertTrue(NotificationTextHelper.isDriveOrInternshipNotice("Summer Internship 2026", "Apply before Dec 5"))
         assertTrue(NotificationTextHelper.isDriveOrInternshipNotice("Campus Update", "TCS placement drive registration open"))
+        assertFalse(NotificationTextHelper.isDriveOrInternshipNotice("Google Drive", "Rahul shared a file with you on Google Drive"))
         assertFalse(NotificationTextHelper.isDriveOrInternshipNotice("Attendance Alert", "Your attendance is below 75%"))
         assertFalse(NotificationTextHelper.isDriveOrInternshipNotice("Semester Fee Reminder", "Last date to pay fee is Dec 2"))
         assertFalse(NotificationTextHelper.isDriveOrInternshipNotice("Timetable Updated", "Morning lecture rescheduled to 10 AM"))

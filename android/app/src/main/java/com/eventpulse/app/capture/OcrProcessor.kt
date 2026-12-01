@@ -3,6 +3,8 @@ package com.eventpulse.app.capture
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -12,9 +14,12 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import kotlin.coroutines.resume
 
 data class ScanResult(
@@ -23,7 +28,7 @@ data class ScanResult(
     val imageBase64: String? = null
 )
 
-class OcrProcessor {
+class OcrProcessor : Closeable {
 
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val barcodeScanner = BarcodeScanning.getClient(
@@ -52,14 +57,25 @@ class OcrProcessor {
         }
     }
 
-    private suspend fun processInputImage(inputImage: InputImage, imageBase64: String?): ScanResult {
-        val ocrText = extractTextSafe(inputImage)
-        val qrUrls = extractQrUrlsSafe(inputImage)
-        return ScanResult(extractedText = ocrText, detectedUrls = qrUrls, imageBase64 = imageBase64)
+    private suspend fun processInputImage(inputImage: InputImage, imageBase64: String?): ScanResult = coroutineScope {
+        val ocrDeferred = async { extractTextSafe(inputImage) }
+        val qrDeferred = async { extractQrUrlsSafe(inputImage) }
+        ScanResult(
+            extractedText = ocrDeferred.await(),
+            detectedUrls = qrDeferred.await(),
+            imageBase64 = imageBase64
+        )
     }
 
     private suspend fun encodeUriToBase64Jpeg(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         try {
+            val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             val maxDim = 1280
@@ -68,15 +84,44 @@ class OcrProcessor {
                 sampleSize *= 2
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val bitmap = context.contentResolver.openInputStream(uri)?.use {
+            val decoded = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, opts)
             } ?: return@withContext null
-            val encoded = encodeBitmapToBase64Jpeg(bitmap)
-            bitmap.recycle()
+
+            val rotated = applyExifOrientation(decoded, orientation)
+            val encoded = encodeBitmapToBase64Jpeg(rotated)
+            if (rotated !== decoded) decoded.recycle()
+            rotated.recycle()
             encoded
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.preScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.preScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    override fun close() {
+        textRecognizer.close()
+        barcodeScanner.close()
     }
 
     private suspend fun encodeBitmapToBase64Jpeg(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {

@@ -9,11 +9,13 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.eventpulse.app.capture.NotificationListenerEntryPoint
+import com.eventpulse.app.data.local.CustomAlarmEntity
+import com.eventpulse.app.data.local.EventEntity
+import com.eventpulse.app.util.DateTimeUtils
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 class AlarmReceiver : BroadcastReceiver() {
 
@@ -30,9 +32,11 @@ class AlarmReceiver : BroadcastReceiver() {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+        val notifId = (eventId.hashCode() and 0x7FFFFFFF) % 100000
+
         if (action == ACTION_MARK_APPLIED && eventId.isNotBlank()) {
-            val notifId = intent.getIntExtra("NOTIF_ID", (abs(eventId.hashCode()) % 100000) + 5000)
-            notificationManager.cancel(notifId)
+            val markNotifId = intent.getIntExtra("NOTIF_ID", notifId + 5000)
+            notificationManager.cancel(markNotifId)
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -50,13 +54,63 @@ class AlarmReceiver : BroadcastReceiver() {
 
         // Handle inline actions
         if (action == ACTION_DISMISS) {
-            notificationManager.cancel(abs(eventId.hashCode()) % 100000)
+            notificationManager.cancel(notifId)
+            context.sendBroadcast(
+                Intent(AlarmActivity.ACTION_CLOSE_ALARM_ACTIVITY)
+                    .setPackage(context.packageName)
+                    .putExtra("EVENT_ID", eventId)
+            )
             return
         }
 
         if (action == ACTION_SNOOZE) {
-            notificationManager.cancel(abs(eventId.hashCode()) % 100000)
-            // In a real app, reschedule for 10 minutes later
+            notificationManager.cancel(notifId)
+            context.sendBroadcast(
+                Intent(AlarmActivity.ACTION_CLOSE_ALARM_ACTIVITY)
+                    .setPackage(context.packageName)
+                    .putExtra("EVENT_ID", eventId)
+            )
+            val snoozeTriggerMillis = System.currentTimeMillis() + 10 * 60_000L
+            val stage = intent.getIntExtra("ALARM_STAGE", 1)
+            val eventTitle = intent.getStringExtra("EVENT_TITLE") ?: "Event Deadline"
+            val deadlineFormatted = intent.getStringExtra("DEADLINE_FORMATTED") ?: ""
+            val packageInfo = intent.getStringExtra("PACKAGE_INFO") ?: ""
+            val rawText = intent.getStringExtra("RAW_TEXT") ?: ""
+            val applyUrl = intent.getStringExtra("APPLY_URL") ?: ""
+
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val db = EntryPointAccessors.fromApplication(
+                        context.applicationContext,
+                        BootReceiverEntryPoint::class.java
+                    ).database()
+                    val dbEvent = if (eventId.isNotBlank()) db.eventDao().getEventById(eventId) else null
+                    val targetEvent = dbEvent ?: EventEntity(
+                        id = eventId.ifBlank { "snooze_${System.currentTimeMillis()}" },
+                        title = eventTitle,
+                        organizer = "",
+                        eventType = "other",
+                        deadlineTimestamp = snoozeTriggerMillis,
+                        deadlineFormatted = deadlineFormatted.ifBlank {
+                            DateTimeUtils.formatDeadlineDisplay(snoozeTriggerMillis)
+                        },
+                        applyUrl = applyUrl.ifBlank { null },
+                        packageInfo = packageInfo.ifBlank { null },
+                        description = rawText.ifBlank { null }
+                    )
+                    val snoozeAlarm = CustomAlarmEntity(
+                        id = "${targetEvent.id}_snooze",
+                        eventId = targetEvent.id,
+                        triggerTimestamp = snoozeTriggerMillis,
+                        stage = stage,
+                        label = "SNOOZED 10m"
+                    )
+                    AlarmScheduler.scheduleAlarm(context.applicationContext, targetEvent, snoozeAlarm)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
             return
         }
 
@@ -69,13 +123,13 @@ class AlarmReceiver : BroadcastReceiver() {
         val customAlarmId = intent.getStringExtra("CUSTOM_ALARM_ID") ?: ""
         val applyUrl = intent.getStringExtra("APPLY_URL") ?: ""
 
-        // 1. Acquire WakeLock
+        // 1. Acquire short partial WakeLock while posting notification/launching AlarmActivity
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val wakeLock = powerManager.newWakeLock(
-            PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+            PowerManager.PARTIAL_WAKE_LOCK,
             "EventPulse:AlarmWakeLock"
         )
-        wakeLock.acquire(30000L) // 30 seconds max
+        wakeLock.acquire(10_000L)
 
         // 2. Intent to launch full-screen AlarmActivity
         val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
@@ -91,7 +145,6 @@ class AlarmReceiver : BroadcastReceiver() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
 
-        val notifId = abs(eventId.hashCode()) % 100000
         val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
             notifId + stage * 10,
@@ -111,10 +164,16 @@ class AlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Snooze Action PendingIntent
+        // Snooze Action PendingIntent (carries event extras for reliable 10m rescheduling)
         val snoozeIntent = Intent(context, AlarmReceiver::class.java).apply {
             this.action = ACTION_SNOOZE
             putExtra("EVENT_ID", eventId)
+            putExtra("EVENT_TITLE", eventTitle)
+            putExtra("DEADLINE_FORMATTED", deadlineFormatted)
+            putExtra("PACKAGE_INFO", packageInfo)
+            putExtra("RAW_TEXT", rawText)
+            putExtra("ALARM_STAGE", stage)
+            putExtra("APPLY_URL", applyUrl)
         }
         val snoozePendingIntent = PendingIntent.getBroadcast(
             context,
@@ -139,6 +198,7 @@ class AlarmReceiver : BroadcastReceiver() {
             .setContentText("Deadline is $deadlineFormatted")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentIntent(fullScreenPendingIntent)
             .setAutoCancel(false)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissPendingIntent)

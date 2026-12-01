@@ -30,7 +30,7 @@
 | Personal Info (Name, Email, Phone) | **No** | No user login or account required in v1. |
 | Financial / Payment Info | **No** | OTPs and banking messages are strictly filtered on-device via regex. |
 | Health / Fitness Info | **No** | None collected. |
-| Photos and Videos | **No** | Flyer photos are processed 100% on-device via ML Kit OCR; images are not uploaded. |
+| Photos and Videos | **Yes (Ephemeral poster images)** | Compressed poster images (`≤1280px` JPEG) are sent transiently to Gemini Vision for event extraction and never stored on the server. |
 | App Activity / User Content | **Yes (Ephemeral text)** | Extracted text is sent transiently to Gemini AI for deadline parsing and not retained. |
 
 ---

@@ -70,6 +70,7 @@ import com.eventpulse.app.ui.theme.SemanticPillColors
 import com.eventpulse.app.util.DateTimeUtils
 import com.eventpulse.app.util.EligibilityMatcher
 import com.eventpulse.app.util.EligibilityVerdict
+import com.eventpulse.app.util.IcsGenerator
 import com.eventpulse.app.util.ShareUtils
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -463,11 +464,22 @@ fun EventDetailBottomSheet(
                 }
 
                 OutlinedButton(
+                    onClick = { IcsGenerator.shareIcsInvite(context, item) },
+                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Share .ics", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                OutlinedButton(
                     onClick = {
                         onDelete()
                         onDismiss()
                     },
-                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                    modifier = Modifier.weight(0.9f).heightIn(min = 40.dp),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.outlinedButtonColors(

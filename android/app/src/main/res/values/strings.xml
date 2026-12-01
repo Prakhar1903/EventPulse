@@ -3,4 +3,5 @@
     <string name="notification_listener_service_label">Event Notification Listener</string>
     <string name="channel_deadline_alarms">Deadline Alarms</string>
     <string name="channel_deadline_updates">Deadline Updates</string>
+    <string name="widget_next_deadline_desc">Shows your next upcoming deadline and countdown on your home screen.</string>
 </resources>

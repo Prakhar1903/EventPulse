@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -49,8 +50,9 @@ object NotificationTextHelper {
     )
 
     // Only trigger notification alarms for placement drives, registered drives, and internships
+    // Avoids false positives on "Google Drive", "flash drive", etc.
     private val DRIVE_INTERNSHIP_PATTERN: Pattern = Pattern.compile(
-        """(?i)\b(?:registered\s+drive|campus\s+drive|placement\s+drive|drive|internships?|interns?|placement|recruitment|hiring|career\s+fair)\b"""
+        """(?i)(?:\b(?:registered|campus|placement|hiring|recruitment|pool|virtual|online|off[- ]?campus|on[- ]?campus)\s+drives?\b|\bdrive\s+(?:for|by|at|on|today|tomorrow|closes|registration|update|alert|notice|schedule|link|portal)\b|\b(?:internships?|interns?|placement|recruitment|hiring|career\s+fair)\b)"""
     )
 
     fun isSensitiveContent(combinedText: String): Boolean {
@@ -145,19 +147,13 @@ class EventNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 4. Debounce identical notifications within 5 minutes
-        val contentHash = "$pkg|$title|$fullText".hashCode().toString()
+        // 4. Compute SHA-256 content key (deduplicated after package whitelist check)
+        val contentHash = sha256("$pkg|$title|$fullText")
         val now = System.currentTimeMillis()
         val lastSeen = processedHashes[contentHash]
         if (lastSeen != null && (now - lastSeen) < 300_000L) {
             Log.d(TAG, "Debounced duplicate notification from $pkg")
             return
-        }
-        processedHashes[contentHash] = now
-
-        if (processedHashes.size > 200) {
-            val threshold = now - 300_000L
-            processedHashes.entries.removeIf { it.value < threshold }
         }
 
         serviceScope.launch {
@@ -174,6 +170,25 @@ class EventNotificationListener : NotificationListenerService() {
                     Log.d(TAG, "Package $pkg is not in user-monitored list. Ignoring.")
                     return@launch
                 }
+
+                // 5b. Record deduplication hash only for monitored packages (persisted across service restarts)
+                val hashPrefs = applicationContext.getSharedPreferences("eventpulse_notif_hashes", Context.MODE_PRIVATE)
+                val persistedTs = hashPrefs.getLong(contentHash, 0L)
+                if (persistedTs > 0L && (now - persistedTs) < 300_000L) {
+                    processedHashes[contentHash] = persistedTs
+                    Log.d(TAG, "Debounced persisted duplicate notification from $pkg")
+                    return@launch
+                }
+                processedHashes[contentHash] = now
+                val editor = hashPrefs.edit().putLong(contentHash, now)
+                if (processedHashes.size > 200) {
+                    val threshold = now - 300_000L
+                    processedHashes.entries.removeIf { it.value < threshold }
+                    hashPrefs.all.forEach { (k, v) ->
+                        if (v is Long && v < threshold) editor.remove(k)
+                    }
+                }
+                editor.apply()
 
                 val prefs = applicationContext.getSharedPreferences("eventpulse_settings", Context.MODE_PRIVATE)
                 val stage1Minutes = prefs.getInt("stage1_offset", 120)
@@ -326,6 +341,11 @@ class EventNotificationListener : NotificationListenerService() {
             textLines = textLines,
             messageTexts = messageTexts
         )
+    }
+
+    private fun sha256(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     private fun parseIsoOrNull(iso: String): Long? {

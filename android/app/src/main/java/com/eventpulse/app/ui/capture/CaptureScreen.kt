@@ -424,6 +424,7 @@ fun CaptureScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            val isOfflineFallback = extracted.extractedVia == "offline_regex" || extracted.confidence < 0.75f
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -440,14 +441,41 @@ fun CaptureScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(SemanticPillColors.safeContainer(isDark))
+                                        .background(
+                                            if (isOfflineFallback) SemanticPillColors.warningContainer(isDark)
+                                            else SemanticPillColors.safeContainer(isDark)
+                                        )
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
                                     Text(
-                                        text = if (!state.detectedQrUrl.isNullOrBlank()) "QR + Text" else "Ready",
+                                        text = when {
+                                            isOfflineFallback -> "Offline Regex"
+                                            !state.detectedQrUrl.isNullOrBlank() -> "QR + Gemini AI"
+                                            else -> "Gemini AI"
+                                        },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = SemanticPillColors.safeContent(isDark)
+                                        color = if (isOfflineFallback) SemanticPillColors.warningContent(isDark)
+                                        else SemanticPillColors.safeContent(isDark)
+                                    )
+                                }
+                            }
+
+                            if (isOfflineFallback) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(SemanticPillColors.warningContainer(isDark))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Offline fallback used — please verify the deadline and apply link before saving.",
+                                        fontSize = 11.sp,
+                                        color = SemanticPillColors.warningContent(isDark),
+                                        lineHeight = 15.sp
                                     )
                                 }
                             }

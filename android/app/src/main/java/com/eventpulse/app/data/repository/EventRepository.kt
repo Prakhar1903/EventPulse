@@ -13,6 +13,7 @@ import com.eventpulse.app.data.remote.ExtractRequest
 import com.eventpulse.app.data.remote.ExtractedEventDto
 import com.eventpulse.app.data.remote.FeedbackRequest
 import com.eventpulse.app.util.EventDeduplicator
+import com.eventpulse.app.widget.NextDeadlineWidgetProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -37,6 +38,7 @@ class EventRepository @Inject constructor(
         AlarmScheduler.cancelCutoffAlarms(context, id, alarms)
         eventDao.deleteAlarmsForEvent(id)
         eventDao.deleteEventById(id)
+        NextDeadlineWidgetProvider.refreshAll(context)
     }
 
     suspend fun updateEventNotes(eventId: String, notes: String?) {
@@ -65,6 +67,7 @@ class EventRepository @Inject constructor(
                 scheduleDefaultStageAlarms(event, stage1Minutes, stage2Minutes)
             }
         }
+        NextDeadlineWidgetProvider.refreshAll(context)
     }
 
     private suspend fun scheduleDefaultStageAlarms(
@@ -202,6 +205,7 @@ class EventRepository @Inject constructor(
         val clashes = checkClashes(event.deadlineTimestamp, event.id)
         eventDao.insertEvent(event)
         scheduleDefaultStageAlarms(event, stage1Minutes, stage2Minutes)
+        NextDeadlineWidgetProvider.refreshAll(context)
         return clashes
     }
 
@@ -222,6 +226,7 @@ class EventRepository @Inject constructor(
         } else {
             eventDao.updateEvent(updatedEvent)
         }
+        NextDeadlineWidgetProvider.refreshAll(context)
     }
 
     suspend fun extractFromText(

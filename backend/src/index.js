@@ -15,9 +15,42 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Trust first reverse-proxy hop (Render / Nginx) so express-rate-limit uses real client IPs
+app.set('trust proxy', 1);
+
 app.use(helmet());
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin(origin, callback) {
+    // Allow native mobile clients (no browser Origin header) and explicitly allowed origins
+    if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  }
+}));
+
+// Scope 10mb JSON cap strictly to /api/v1/events/extract (multimodal image payloads);
+// keep other JSON endpoints capped at 100kb.
+const extractJsonParser = express.json({ limit: '10mb' });
+const defaultJsonParser = express.json({ limit: '100kb' });
+
+// Optional shared/attestation token gate when APP_API_TOKEN is configured in production
+function verifyAppToken(req, res, next) {
+  const expected = process.env.APP_API_TOKEN;
+  if (!expected) return next();
+  const provided = req.get('x-app-token');
+  if (provided && provided === expected) return next();
+  return res.status(401).json({
+    success: false,
+    error: 'Unauthorized client request'
+  });
+}
 
 // Rate limiters
 const extractLimiter = rateLimit({
@@ -41,9 +74,9 @@ const generalLimiter = rateLimit({
 app.use(generalLimiter);
 
 // API v1 Routes
-app.use('/api/v1/events/extract', extractLimiter, extractRouter);
+app.use('/api/v1/events/extract', extractLimiter, verifyAppToken, extractJsonParser, extractRouter);
 app.use('/api/v1/events/discover', discoverRouter);
-app.use('/api/v1/feedback', feedbackRouter);
+app.use('/api/v1/feedback', defaultJsonParser, feedbackRouter);
 app.use('/api/v1/privacy', privacyRouter);
 app.use('/api/v1/health', healthRouter);
 

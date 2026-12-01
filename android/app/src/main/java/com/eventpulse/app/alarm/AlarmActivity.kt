@@ -3,8 +3,10 @@ package com.eventpulse.app.alarm
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -30,6 +32,10 @@ import kotlin.math.abs
 
 class AlarmActivity : AppCompatActivity() {
 
+    companion object {
+        const val ACTION_CLOSE_ALARM_ACTIVITY = "com.eventpulse.app.ACTION_CLOSE_ALARM_ACTIVITY"
+    }
+
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var eventId: String = ""
@@ -37,6 +43,17 @@ class AlarmActivity : AppCompatActivity() {
     private var customAlarmId: String = ""
     private var applyUrl: String = ""
     private var isActionTriggered = false
+
+    private val closeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val targetEventId = intent?.getStringExtra("EVENT_ID").orEmpty()
+            if (targetEventId.isBlank() || targetEventId == eventId) {
+                isActionTriggered = true
+                stopAlarm()
+                finish()
+            }
+        }
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -226,6 +243,14 @@ class AlarmActivity : AppCompatActivity() {
         }
 
         startAlarmSound()
+
+        val filter = IntentFilter(ACTION_CLOSE_ALARM_ACTIVITY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(closeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(closeReceiver, filter)
+        }
     }
 
     private fun handleSnooze() {
@@ -304,6 +329,10 @@ class AlarmActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try {
+            unregisterReceiver(closeReceiver)
+        } catch (_: Exception) {
+        }
         stopAlarm()
     }
 }

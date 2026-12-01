@@ -70,7 +70,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Lockscreen Full-Screen Alarm Activity -->
+        <!-- Lockscreen Full-Screen Alarm Activity (adaptive orientation for Android 16) -->
         <activity
             android:name=".alarm.AlarmActivity"
             android:exported="false"
@@ -78,7 +78,6 @@
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
-            android:screenOrientation="portrait"
             android:theme="@style/Theme.EventPulse.AlarmActivity" />
 
         <!-- User-Configurable Notification Listener Service -->
@@ -97,7 +96,7 @@
             android:name=".alarm.AlarmReceiver"
             android:exported="false" />
 
-        <!-- Boot Completed Receiver to restore alarms -->
+        <!-- Boot Completed & Exact-Alarm Permission State Receiver to restore/upgrade alarms -->
         <receiver
             android:name=".alarm.BootReceiver"
             android:exported="false">
@@ -105,7 +104,21 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
+        </receiver>
+
+        <!-- Home Screen Next Deadline Widget -->
+        <receiver
+            android:name=".widget.NextDeadlineWidgetProvider"
+            android:exported="false"
+            android:label="Next Deadline">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/next_deadline_widget_info" />
         </receiver>
 
     </application>

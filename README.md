@@ -135,3 +135,15 @@ Start both the backend server and the Android Emulator (`Pixel_7_Pro`) together:
 - **No mandatory login** is required.
 - **Notification Access** is 100% optional, strictly limited to user-whitelisted packages, and filters out OTP/banking messages locally before any processing.
 - **Student Profile** data used for eligibility matching stays strictly on-device.
+
+---
+
+## Screenshots
+
+| Schedule | Event Detail Sheet | Capture | AI Review |
+|---|---|---|---|
+| ![Schedule](docs/screenshots/01_schedule.png) | ![Detail Sheet](docs/screenshots/02_detail_sheet.png) | ![Capture](docs/screenshots/03_capture.png) | ![AI Review](docs/screenshots/04_capture_review.png) |
+
+| Discover | Student Profile & Settings | App Picker | Full-Screen Alarm |
+|---|---|---|---|
+| ![Discover](docs/screenshots/05_discover.png) | ![Settings](docs/screenshots/06_settings_profile.png) | ![App Picker](docs/screenshots/07_app_picker.png) | ![Alarm](docs/screenshots/08_alarm_lockscreen.png) |

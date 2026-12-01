@@ -15,13 +15,15 @@ import androidx.work.WorkManager
 import com.eventpulse.app.data.local.CustomAlarmEntity
 import com.eventpulse.app.data.local.EventEntity
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 object AlarmScheduler {
 
     private const val TAG = "AlarmScheduler"
     const val CHANNEL_ID_ALARM = "eventpulse_alarm_channel"
     const val CHANNEL_ID_INFO = "eventpulse_info_channel"
+
+    private fun uniqueAlarmWorkName(eventId: String, alarmId: String): String =
+        "alarm_work_${eventId}_${alarmId}"
 
     fun initNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -53,7 +55,8 @@ object AlarmScheduler {
     }
 
     private fun generateRequestCode(eventId: String, alarmId: String, stage: Int): Int {
-        return abs((eventId.hashCode() * 31 + alarmId.hashCode() * 17 + stage)) % 1000000
+        val rawHash = "$eventId|$alarmId|$stage".hashCode()
+        return (rawHash and 0x7FFFFFFF) % 1_000_000
     }
 
     fun scheduleAlarm(context: Context, event: EventEntity, alarm: CustomAlarmEntity) {
@@ -133,9 +136,14 @@ object AlarmScheduler {
             .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
             .setInputData(inputData)
             .addTag("alarm_${event.id}")
+            .addTag("alarm_${event.id}_${alarm.id}")
             .build()
 
-        WorkManager.getInstance(context).enqueue(workRequest)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            uniqueAlarmWorkName(event.id, alarm.id),
+            ExistingWorkPolicy.REPLACE,
+            workRequest
+        )
     }
 
     fun cancelAlarm(context: Context, eventId: String, alarmId: String, stage: Int) {
@@ -152,7 +160,7 @@ object AlarmScheduler {
             alarmManager.cancel(pendingIntent)
             pendingIntent.cancel()
         }
-        WorkManager.getInstance(context).cancelAllWorkByTag("alarm_$eventId")
+        WorkManager.getInstance(context).cancelUniqueWork(uniqueAlarmWorkName(eventId, alarmId))
     }
 
     fun cancelCutoffAlarms(context: Context, eventId: String, alarms: List<CustomAlarmEntity>) {
