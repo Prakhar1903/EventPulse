@@ -7,6 +7,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.eventpulse.app.data.local.AppDatabase
 import com.eventpulse.app.data.local.EventDao
 import com.eventpulse.app.data.local.MonitoredAppDao
+import com.eventpulse.app.data.repository.CaptureRepository
+import com.eventpulse.app.data.repository.EventRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -59,4 +61,7 @@ object DatabaseModule {
 
     @Provides
     fun provideMonitoredAppDao(db: AppDatabase): MonitoredAppDao = db.monitoredAppDao()
+
+    @Provides
+    fun provideCaptureRepository(repository: EventRepository): CaptureRepository = repository
 }

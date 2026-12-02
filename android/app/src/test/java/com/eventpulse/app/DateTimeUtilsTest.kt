@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -74,5 +76,66 @@ class DateTimeUtilsTest {
         // Stage 2 should be marked isPast = false
         assertTrue("Stage 2 (30m before 90m deadline) must be in the future", !summary.stage2.isPast)
         assertEquals("30m before", summary.stage2.label)
+    }
+
+    @Test
+    fun testParseDeadlineIsoToMillis_handlesFormatsAndInvalidInputs() {
+        val ist = ZoneId.of("Asia/Kolkata")
+        assertEquals(
+            Instant.parse("2026-12-03T12:30:00Z").toEpochMilli(),
+            DateTimeUtils.parseDeadlineIsoToMillis("2026-12-03T18:00:00+05:30", ist)
+        )
+        assertEquals(
+            Instant.parse("2026-12-03T12:30:00Z").toEpochMilli(),
+            DateTimeUtils.parseDeadlineIsoToMillis("2026-12-03T12:30:00Z", ist)
+        )
+        assertEquals(
+            Instant.parse("2026-12-03T18:29:00Z").toEpochMilli(),
+            DateTimeUtils.parseDeadlineIsoToMillis("2026-12-03", ist)
+        )
+        assertEquals(null, DateTimeUtils.parseDeadlineIsoToMillis("invalid-date", ist))
+        assertEquals(null, DateTimeUtils.parseDeadlineIsoToMillis("  ", ist))
+    }
+
+    @Test
+    fun testCombineLocalDateAndTimeToIso_preservesLocalCalendarDayAcrossTimezones() {
+        val ist = ZoneId.of("Asia/Kolkata")
+        // Dec 15, 2026 01:15 AM IST = Dec 14, 2026 19:45 UTC (crosses UTC date boundary)
+        val initialMillis = Instant.parse("2026-12-14T19:45:00Z").toEpochMilli()
+
+        val utcDateMillis = DateTimeUtils.toUtcDatePickerMillis(initialMillis, ist)
+        val (hour, minute) = DateTimeUtils.extractLocalHourMinute(initialMillis, ist)
+        assertEquals(1, hour)
+        assertEquals(15, minute)
+
+        val (combinedMillis, iso) = DateTimeUtils.combineLocalDateAndTimeToIso(
+            utcDatePickerMillis = utcDateMillis,
+            hour = 18,
+            minute = 30,
+            zoneId = ist
+        )
+
+        // Dec 15, 2026 18:30 IST = Dec 15, 2026 13:00 UTC
+        assertEquals("2026-12-15T13:00:00Z", iso)
+        assertEquals(Instant.parse("2026-12-15T13:00:00Z").toEpochMilli(), combinedMillis)
+
+        // Also check negative offset timezone (America/New_York EST = -05:00)
+        val ny = ZoneId.of("America/New_York")
+        val nyUtcDate = DateTimeUtils.toUtcDatePickerMillis(
+            Instant.parse("2026-12-15T04:00:00Z").toEpochMilli(), // Dec 14 23:00 EST
+            ny
+        )
+        val (_, nyIso) = DateTimeUtils.combineLocalDateAndTimeToIso(nyUtcDate, 21, 0, ny)
+        assertEquals("2026-12-15T02:00:00Z", nyIso) // Dec 14 21:00 EST
+    }
+
+    @Test
+    fun testFormatLocalDeadlineWithZone_includesLocalDateAndZone() {
+        val ist = ZoneId.of("Asia/Kolkata")
+        val millis = Instant.parse("2026-12-03T12:30:00Z").toEpochMilli()
+        val formatted = DateTimeUtils.formatLocalDeadlineWithZone(millis, ist, Locale.US)
+        assertTrue(formatted.contains("Dec 3, 2026"))
+        assertTrue(formatted.contains("06:00 PM"))
+        assertTrue(formatted.contains("IST"))
     }
 }

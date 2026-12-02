@@ -81,7 +81,7 @@ TASKS:
 2. DATES & TIMES: Resolve all relative date references (e.g. "today", "tonight at 11:59 PM", "tomorrow 5 PM", "this Friday", "closes in 3 hours") relative to ${referenceDate.toISOString()} in timezone ${timezone}. Output ISO 8601 strings.
 3. SEPARATION: Carefully distinguish "registrationDeadlineIso" (last date/time to apply/submit) from "eventStartIso" (when the actual hackathon/exam/interview begins) and "eventEndIso".
 4. CATEGORIZATION: Choose category strictly from ["placement", "hackathon", "workshop", "exam", "assignment", "contest", "career_fair", "other"].
-5. EXTRACT DETAILS: Extract clean title, organizer name, venue/platform (e.g. "Online / HackerEarth", "Auditorium 2"), normalized applyUrl, eligibility criteria, package/stipend info, and relevant tech tags (e.g. ["Python", "AI/ML", "Web3"]).
+5. EXTRACT DETAILS & LINKS: Extract clean title, organizer name, venue/platform (e.g. "Online / HackerEarth", "Auditorium 2"), applyUrl (MUST normalize printed links, shortlinks like forms.gle/bit.ly/unstop.com, or www.* domains into a full "https://..." URL, or null if none present), eligibility criteria, package/stipend info, and relevant tech tags (e.g. ["Python", "AI/ML", "Web3"]).
 
 OUTPUT FORMAT: Strict JSON matching this schema:
 {
@@ -142,12 +142,49 @@ No markdown formatting, just pure JSON.`;
     const validated = geminiOutputSchema.parse(JSON.parse(cleaned));
     return {
       ...validated,
+      applyUrl: normalizeExtractedUrl(validated.applyUrl) || extractUrlFromText(rawText),
       extractedVia: 'gemini'
     };
   } catch (error) {
     console.error('Gemini extraction error, using offline regex fallback:', error);
     return fallbackRegexExtraction(rawText, referenceDate);
   }
+}
+
+function normalizeExtractedUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const cleaned = rawUrl.trim().replace(/[.,;:!?)\]>'"]+$/, '');
+  if (!cleaned || /\s/.test(cleaned)) return null;
+  if (/^(mailto:|tel:|ftp:|wifi:|smsto:)/i.test(cleaned)) return null;
+  if (cleaned.includes('@') && !/^https?:\/\//i.test(cleaned)) return null;
+  const candidate = /^https?:\/\//i.test(cleaned)
+    ? cleaned
+    : (cleaned.includes('://') ? null : `https://${cleaned}`);
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.hostname && (parsed.hostname.includes('.') || parsed.hostname === 'localhost')) {
+      return candidate;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function extractUrlFromText(text = '') {
+  const explicitMatch = text.match(/https?:\/\/[^\s<>"{}|\\^`]+/i);
+  if (explicitMatch) {
+    const normalized = normalizeExtractedUrl(explicitMatch[0]);
+    if (normalized) return normalized;
+  }
+  const domainMatch = text.match(
+    /(?<![@.\w-])((?:www\.(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"{}|\\^`]*)?)|(?:[a-z0-9-]+\.)+(?:com|org|io|in|edu|gov|dev|ai|co|net|app|me|gle|ly|gg)\/[^\s<>"{}|\\^`]*)/i
+  );
+  if (domainMatch) {
+    return normalizeExtractedUrl(domainMatch[1]);
+  }
+  return null;
 }
 
 /**
@@ -159,9 +196,8 @@ function fallbackRegexExtraction(rawText = '', referenceDate = new Date()) {
   // Check if text looks like an event or notice
   const isLikelyEvent = /(?:deadline|apply|register|submission|hackathon|workshop|placement|drive|internship|contest|exam|quiz)/i.test(text);
 
-  // Extract URL (trim trailing sentence punctuation)
-  const urlMatch = text.match(/https?:\/\/[^\s<>"{}|\\^`]+/i);
-  const applyUrl = urlMatch ? urlMatch[0].replace(/[.,;:!?)]+$/, '') : null;
+  // Extract and normalize full URLs, www.* domains, and shortlinks
+  const applyUrl = extractUrlFromText(text);
 
   // Extract Package / Stipend
   const pkgMatch = text.match(/(\d+(?:\.\d+)?\s*(?:LPA|lpa|CTC|ctc|k\/month|per month|Stipend))/i);

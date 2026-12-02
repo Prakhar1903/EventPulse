@@ -42,7 +42,7 @@ class EventRepository @Inject constructor(
     private val eventDao: EventDao,
     private val monitoredAppDao: MonitoredAppDao,
     private val apiService: EventPulseApiService
-) {
+) : CaptureRepository {
 
     data class DeletedEventSnapshot(
         val event: EventEntity,
@@ -244,7 +244,7 @@ class EventRepository @Inject constructor(
         return eventDao.getEventById(id)
     }
 
-    suspend fun checkClashes(targetDeadlineMillis: Long, excludeEventId: String = ""): List<EventEntity> {
+    override suspend fun checkClashes(targetDeadlineMillis: Long, excludeEventId: String): List<EventEntity> {
         val window = 60 * 60 * 1000L // 1 hour overlap window
         return eventDao.findClashingEvents(
             windowStart = targetDeadlineMillis - window,
@@ -339,10 +339,10 @@ class EventRepository @Inject constructor(
         }
     }
 
-    suspend fun saveEventAndScheduleAlarms(
+    override suspend fun saveEventAndScheduleAlarms(
         event: EventEntity,
-        stage1Minutes: Int = 120,
-        stage2Minutes: Int = 60
+        stage1Minutes: Int,
+        stage2Minutes: Int
     ): List<EventEntity> {
         val clashes = checkClashes(event.deadlineTimestamp, event.id)
         eventDao.insertEvent(event)
@@ -371,11 +371,11 @@ class EventRepository @Inject constructor(
         NextDeadlineWidgetProvider.refreshAll(context)
     }
 
-    suspend fun extractFromText(
+    override suspend fun extractFromText(
         rawText: String,
-        sourceType: String = "paste",
-        imageBase64: String? = null,
-        imageMimeType: String? = null
+        sourceType: String,
+        imageBase64: String?,
+        imageMimeType: String?
     ): Result<ExtractedEventDto> {
         return try {
             val response = apiService.extractEvent(
@@ -411,13 +411,13 @@ class EventRepository @Inject constructor(
         }
     }
 
-    suspend fun submitAiFeedback(
+    override suspend fun submitAiFeedback(
         eventId: String?,
         rawSnippet: String,
         reportedIssue: String,
         extractedData: Map<String, Any?>,
-        userCorrections: Map<String, Any?>? = null,
-        comments: String? = null
+        userCorrections: Map<String, Any?>?,
+        comments: String?
     ): Result<String> {
         return try {
             val response = apiService.sendFeedback(
@@ -453,7 +453,7 @@ class EventRepository @Inject constructor(
         monitoredAppDao.deleteApp(packageName)
     }
 
-    fun isNetworkConnected(): Boolean {
+    override fun isNetworkConnected(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
         val network = cm.activeNetwork ?: return false
@@ -462,11 +462,11 @@ class EventRepository @Inject constructor(
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    suspend fun queueOfflineScanDraft(
+    override suspend fun queueOfflineScanDraft(
         rawText: String,
         sourceType: String,
-        qrUrl: String? = null,
-        imageBase64: String? = null
+        qrUrl: String?,
+        imageBase64: String?
     ): EventEntity {
         val eventId = UUID.randomUUID().toString()
         val savedImagePath = persistPendingScanImage(eventId, imageBase64)

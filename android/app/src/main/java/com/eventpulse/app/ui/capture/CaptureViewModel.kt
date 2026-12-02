@@ -7,18 +7,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eventpulse.app.capture.DeadlineParser
 import com.eventpulse.app.capture.OcrProcessor
+import com.eventpulse.app.capture.ScanResult
 import com.eventpulse.app.data.local.EventEntity
 import com.eventpulse.app.data.remote.ExtractedEventDto
-import com.eventpulse.app.data.repository.EventRepository
-import com.eventpulse.app.util.DateTimeUtils
+import com.eventpulse.app.data.repository.CaptureRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.time.Instant
-import java.util.UUID
 import javax.inject.Inject
 
 sealed class CaptureUiState {
@@ -29,7 +29,11 @@ sealed class CaptureUiState {
         val extracted: ExtractedEventDto,
         val rawSnippet: String,
         val clashes: List<EventEntity>,
-        val detectedQrUrl: String? = null
+        val detectedQrUrl: String? = null,
+        val draft: ReviewDraft = CaptureReviewValidator.initialDraftFrom(extracted),
+        val validationErrors: ReviewValidationErrors = ReviewValidationErrors(),
+        val isSaving: Boolean = false,
+        val saveError: String? = null
     ) : CaptureUiState()
     data class Saved(val eventTitle: String) : CaptureUiState()
     data class SavedQueuedOffline(val draftTitle: String) : CaptureUiState()
@@ -38,16 +42,19 @@ sealed class CaptureUiState {
 
 @HiltViewModel
 class CaptureViewModel @Inject constructor(
-    private val repository: EventRepository
+    private val repository: CaptureRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<CaptureUiState>(CaptureUiState.Idle)
     val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
 
-    private val ocrProcessor = OcrProcessor()
+    private var ocrProcessor: OcrProcessor? = null
+
+    private fun getOrCreateOcrProcessor(): OcrProcessor =
+        ocrProcessor ?: OcrProcessor().also { ocrProcessor = it }
 
     override fun onCleared() {
-        ocrProcessor.close()
+        ocrProcessor?.close()
         super.onCleared()
     }
 
@@ -59,7 +66,7 @@ class CaptureViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = CaptureUiState.ProcessingOcr
             try {
-                val scanResult = ocrProcessor.processImage(context, uri)
+                val scanResult = getOrCreateOcrProcessor().processImage(context, uri)
                 handleScanResult(scanResult)
             } catch (e: Exception) {
                 _uiState.value = CaptureUiState.Error("Visual scan failed: ${e.localizedMessage}")
@@ -71,7 +78,7 @@ class CaptureViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = CaptureUiState.ProcessingOcr
             try {
-                val scanResult = ocrProcessor.processBitmap(bitmap)
+                val scanResult = getOrCreateOcrProcessor().processBitmap(bitmap)
                 handleScanResult(scanResult)
             } catch (e: Exception) {
                 _uiState.value = CaptureUiState.Error("Camera scan failed: ${e.localizedMessage}")
@@ -79,7 +86,7 @@ class CaptureViewModel @Inject constructor(
         }
     }
 
-    private fun handleScanResult(scanResult: com.eventpulse.app.capture.ScanResult) {
+    private fun handleScanResult(scanResult: ScanResult) {
         val detectedQrUrl = scanResult.detectedUrls.firstOrNull()
         val text = scanResult.extractedText
         val imageBase64 = scanResult.imageBase64
@@ -109,20 +116,23 @@ class CaptureViewModel @Inject constructor(
             )
             if (result.isSuccess) {
                 var extracted = result.getOrThrow()
-                if (extracted.applyUrl.isNullOrBlank() && !qrUrl.isNullOrBlank()) {
-                    extracted = extracted.copy(applyUrl = qrUrl)
+                val resolvedUrl = CaptureReviewValidator.resolveBestApplyUrl(
+                    aiUrl = extracted.applyUrl,
+                    qrUrl = qrUrl,
+                    rawText = text
+                )
+                if (resolvedUrl != extracted.applyUrl) {
+                    extracted = extracted.copy(applyUrl = resolvedUrl)
                 }
-                val deadlineMillis = try {
-                    Instant.parse(extracted.registrationDeadlineIso).toEpochMilli()
-                } catch (e: Exception) {
-                    System.currentTimeMillis() + 24 * 3600 * 1000L
-                }
+                val draft = CaptureReviewValidator.initialDraftFrom(extracted)
+                val deadlineMillis = draft.deadlineMillis ?: (System.currentTimeMillis() + 24 * 3600 * 1000L)
                 val clashes = repository.checkClashes(deadlineMillis)
                 _uiState.value = CaptureUiState.Review(
                     extracted = extracted,
                     rawSnippet = text.ifBlank { "Poster image" },
                     clashes = clashes,
-                    detectedQrUrl = qrUrl
+                    detectedQrUrl = qrUrl,
+                    draft = draft
                 )
             } else {
                 val err = result.exceptionOrNull()
@@ -160,7 +170,8 @@ class CaptureViewModel @Inject constructor(
                         extracted = fallbackDto,
                         rawSnippet = text,
                         clashes = clashes,
-                        detectedQrUrl = qrUrl
+                        detectedQrUrl = qrUrl,
+                        draft = CaptureReviewValidator.initialDraftFrom(fallbackDto)
                     )
                 } else if (!qrUrl.isNullOrBlank()) {
                     val qrDto = ExtractedEventDto(
@@ -177,7 +188,8 @@ class CaptureViewModel @Inject constructor(
                         extracted = qrDto,
                         rawSnippet = text,
                         clashes = emptyList(),
-                        detectedQrUrl = qrUrl
+                        detectedQrUrl = qrUrl,
+                        draft = CaptureReviewValidator.initialDraftFrom(qrDto)
                     )
                 } else {
                     _uiState.value = CaptureUiState.Error("Could not extract event: ${result.exceptionOrNull()?.localizedMessage}")
@@ -186,42 +198,129 @@ class CaptureViewModel @Inject constructor(
         }
     }
 
-    fun saveEvent(extracted: ExtractedEventDto, rawSnippet: String) {
-        viewModelScope.launch {
-            val deadlineMillis = try {
-                Instant.parse(extracted.registrationDeadlineIso).toEpochMilli()
-            } catch (e: Exception) {
-                System.currentTimeMillis() + 24 * 3600 * 1000L
-            }
-
-            val event = EventEntity(
-                id = UUID.randomUUID().toString(),
-                title = extracted.title,
-                organizer = extracted.organizer,
-                eventType = extracted.category,
-                deadlineTimestamp = deadlineMillis,
-                deadlineFormatted = DateTimeUtils.formatDeadlineDisplay(deadlineMillis),
-                registrationDeadlineIso = extracted.registrationDeadlineIso,
-                eventStartIso = extracted.eventStartIso,
-                eventEndIso = extracted.eventEndIso,
-                venue = extracted.venue,
-                applyUrl = extracted.applyUrl,
-                eligibility = extracted.eligibility,
-                packageInfo = extracted.packageInfo,
-                description = rawSnippet.take(200),
-                rawSnippet = rawSnippet,
-                tags = extracted.tags.joinToString(","),
-                isEventOrDeadline = extracted.isEventOrDeadline,
-                status = "scheduled",
-                confidence = extracted.confidence,
-                extractedVia = extracted.extractedVia
+    fun updateReviewTitle(title: String) {
+        updateReviewState { current ->
+            val updatedDraft = current.draft.copy(title = title)
+            current.copy(
+                draft = updatedDraft,
+                validationErrors = current.validationErrors.copy(
+                    titleError = CaptureReviewValidator.validateTitle(title)
+                ),
+                saveError = null
             )
-            repository.saveEventAndScheduleAlarms(event)
-            _uiState.value = CaptureUiState.Saved(event.title)
         }
     }
 
-    fun reportAiIssue(rawSnippet: String, issue: String, comments: String, extracted: ExtractedEventDto) {
+    fun updateReviewOrganizer(organizer: String) {
+        updateReviewState { current ->
+            current.copy(
+                draft = current.draft.copy(organizer = organizer),
+                saveError = null
+            )
+        }
+    }
+
+    fun updateReviewCategory(category: String) {
+        updateReviewState { current ->
+            current.copy(
+                draft = current.draft.copy(category = category),
+                validationErrors = current.validationErrors.copy(
+                    categoryError = CaptureReviewValidator.validateCategory(category)
+                ),
+                saveError = null
+            )
+        }
+    }
+
+    fun updateReviewApplyUrl(url: String) {
+        updateReviewState { current ->
+            current.copy(
+                draft = current.draft.copy(applyUrl = url),
+                validationErrors = current.validationErrors.copy(
+                    applyUrlError = CaptureReviewValidator.validateApplyUrl(url)
+                ),
+                saveError = null
+            )
+        }
+    }
+
+    fun updateReviewDeadline(deadlineMillis: Long, registrationDeadlineIso: String) {
+        updateReviewState { current ->
+            val updatedDraft = current.draft.copy(
+                deadlineMillis = deadlineMillis,
+                registrationDeadlineIso = registrationDeadlineIso
+            )
+            current.copy(
+                draft = updatedDraft,
+                validationErrors = current.validationErrors.copy(
+                    deadlineError = CaptureReviewValidator.validateDeadline(deadlineMillis)
+                ),
+                saveError = null
+            )
+        }
+        viewModelScope.launch {
+            val clashes = runCatching { repository.checkClashes(deadlineMillis) }.getOrDefault(emptyList())
+            updateReviewState { current -> current.copy(clashes = clashes) }
+        }
+    }
+
+    fun resetReviewDraftToExtracted() {
+        updateReviewState { current ->
+            val resetDraft = CaptureReviewValidator.initialDraftFrom(current.extracted)
+            current.copy(
+                draft = resetDraft,
+                validationErrors = ReviewValidationErrors(),
+                saveError = null
+            )
+        }
+    }
+
+    fun saveReviewedEvent(nowMillis: Long = System.currentTimeMillis()) {
+        val current = _uiState.value as? CaptureUiState.Review ?: return
+        if (current.isSaving) return
+
+        val errors = CaptureReviewValidator.validate(current.draft, nowMillis)
+        if (errors.hasErrors) {
+            _uiState.value = current.copy(
+                validationErrors = errors,
+                saveError = "Please fix the highlighted fields before saving."
+            )
+            return
+        }
+
+        _uiState.value = current.copy(
+            validationErrors = ReviewValidationErrors(),
+            isSaving = true,
+            saveError = null
+        )
+
+        viewModelScope.launch {
+            try {
+                val event = CaptureReviewValidator.buildCorrectedEvent(
+                    original = current.extracted,
+                    draft = current.draft,
+                    rawSnippet = current.rawSnippet
+                )
+                repository.saveEventAndScheduleAlarms(event)
+                _uiState.value = CaptureUiState.Saved(event.title)
+            } catch (e: Exception) {
+                updateReviewState { latest ->
+                    latest.copy(
+                        isSaving = false,
+                        saveError = "Could not save deadline or schedule alarms: ${e.localizedMessage ?: "Unknown error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun reportAiIssue(
+        rawSnippet: String,
+        issue: String,
+        comments: String,
+        extracted: ExtractedEventDto,
+        editedDraft: ReviewDraft? = null
+    ) {
         viewModelScope.launch {
             repository.submitAiFeedback(
                 eventId = null,
@@ -229,10 +328,12 @@ class CaptureViewModel @Inject constructor(
                 reportedIssue = issue,
                 extractedData = mapOf(
                     "title" to extracted.title,
+                    "organizer" to extracted.organizer,
+                    "category" to extracted.category,
                     "deadline" to extracted.registrationDeadlineIso,
                     "applyUrl" to extracted.applyUrl
                 ),
-                userCorrections = null,
+                userCorrections = editedDraft?.let { CaptureReviewValidator.buildUserCorrections(extracted, it) },
                 comments = comments
             )
         }
@@ -240,5 +341,11 @@ class CaptureViewModel @Inject constructor(
 
     fun resetState() {
         _uiState.value = CaptureUiState.Idle
+    }
+
+    private inline fun updateReviewState(transform: (CaptureUiState.Review) -> CaptureUiState.Review) {
+        _uiState.update { state ->
+            if (state is CaptureUiState.Review) transform(state) else state
+        }
     }
 }

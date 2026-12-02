@@ -73,9 +73,50 @@ object DeadlineParser {
     }
 
     fun extractUrl(content: String): String? {
-        val pattern = Pattern.compile("""(?i)\bhttps?://[^\s<>"{}|\\^`]+""")
-        val matcher = pattern.matcher(content)
-        return if (matcher.find()) matcher.group(0) else null
+        if (content.isBlank()) return null
+
+        val explicitPattern = Pattern.compile("""(?i)\bhttps?://[^\s<>"{}|\\^`]+""")
+        val explicitMatcher = explicitPattern.matcher(content)
+        while (explicitMatcher.find()) {
+            normalizeUrl(explicitMatcher.group(0))?.let { return it }
+        }
+
+        val domainPattern = Pattern.compile(
+            """(?i)(?<![@.\w-])((?:www\.(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[^\s<>"{}|\\^`]*)?)|(?:[a-z0-9-]+\.)+(?:com|org|io|in|edu|gov|dev|ai|co|net|app|me|gle|ly|gg)/[^\s<>"{}|\\^`]*)"""
+        )
+        val domainMatcher = domainPattern.matcher(content)
+        while (domainMatcher.find()) {
+            normalizeUrl(domainMatcher.group(1))?.let { return it }
+        }
+        return null
+    }
+
+    fun normalizeUrl(rawUrl: String?): String? {
+        val cleaned = rawUrl?.trim()
+            ?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '>', '"', '\'')
+            .orEmpty()
+        if (cleaned.isBlank() || cleaned.any { it.isWhitespace() }) return null
+        if (cleaned.contains("@") && !cleaned.startsWith("http", ignoreCase = true)) return null
+        val lower = cleaned.lowercase(Locale.ENGLISH)
+        if (lower.startsWith("mailto:") || lower.startsWith("tel:") || lower.startsWith("ftp:") ||
+            lower.startsWith("wifi:") || lower.startsWith("smsto:")
+        ) {
+            return null
+        }
+        val withScheme = when {
+            lower.startsWith("http://") || lower.startsWith("https://") -> cleaned
+            cleaned.contains("://") -> return null
+            else -> "https://$cleaned"
+        }
+        return runCatching {
+            val uri = java.net.URI(withScheme)
+            val host = uri.host.orEmpty()
+            if (host.isNotBlank() && (host.contains('.') || host.equals("localhost", ignoreCase = true))) {
+                withScheme
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     fun extractPackage(content: String): String? {

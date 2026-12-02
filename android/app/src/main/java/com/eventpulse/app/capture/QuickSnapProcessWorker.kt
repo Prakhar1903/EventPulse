@@ -23,6 +23,7 @@ import com.eventpulse.app.alarm.AlarmScheduler
 import com.eventpulse.app.data.local.EventEntity
 import com.eventpulse.app.data.repository.EventRepository
 import com.eventpulse.app.ui.MainActivity
+import com.eventpulse.app.ui.capture.CaptureReviewValidator
 import com.eventpulse.app.util.DateTimeUtils
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
@@ -103,7 +104,11 @@ class QuickSnapProcessWorker(
                     eventStartIso = extracted.eventStartIso,
                     eventEndIso = extracted.eventEndIso,
                     venue = extracted.venue,
-                    applyUrl = extracted.applyUrl ?: detectedQrUrl,
+                    applyUrl = CaptureReviewValidator.resolveBestApplyUrl(
+                        aiUrl = extracted.applyUrl,
+                        qrUrl = detectedQrUrl,
+                        rawText = effectiveText
+                    ),
                     eligibility = extracted.eligibility,
                     packageInfo = extracted.packageInfo,
                     description = effectiveText.take(220).ifBlank { "Captured via Quick Snap Camera" },

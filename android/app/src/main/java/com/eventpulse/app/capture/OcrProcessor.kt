@@ -173,11 +173,9 @@ class OcrProcessor : Closeable {
                             else -> null
                         }
                         if (rawUrl != null) {
-                            val trimmed = rawUrl.trim()
-                            if (trimmed.startsWith("http://", ignoreCase = true) ||
-                                trimmed.startsWith("https://", ignoreCase = true)
-                            ) {
-                                urls.add(trimmed)
+                            val normalized = DeadlineParser.extractUrl(rawUrl)
+                            if (normalized != null) {
+                                urls.add(normalized)
                             }
                         }
                     }

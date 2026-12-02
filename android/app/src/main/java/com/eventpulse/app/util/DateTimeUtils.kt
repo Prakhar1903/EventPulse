@@ -2,6 +2,14 @@ package com.eventpulse.app.util
 
 import java.text.SimpleDateFormat
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -114,6 +122,103 @@ object DateTimeUtils {
         } catch (e: Exception) {
             isoString.take(10)
         }
+    }
+
+    /**
+     * Parses an ISO-8601 deadline string (UTC instant, offset timestamp, local date-time, or yyyy-MM-dd)
+     * into epoch milliseconds using [zoneId] for date-only or offsetless values.
+     */
+    fun parseDeadlineIsoToMillis(
+        isoString: String?,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Long? {
+        val raw = isoString?.trim().orEmpty()
+        if (raw.isBlank()) return null
+
+        runCatching { return Instant.parse(raw).toEpochMilli() }
+        runCatching { return OffsetDateTime.parse(raw).toInstant().toEpochMilli() }
+        runCatching { return LocalDateTime.parse(raw).atZone(zoneId).toInstant().toEpochMilli() }
+        runCatching {
+            if (raw.length >= 10) {
+                return LocalDate.parse(raw.take(10))
+                    .atTime(23, 59)
+                    .atZone(zoneId)
+                    .toInstant()
+                    .toEpochMilli()
+            }
+        }
+        return null
+    }
+
+    /**
+     * Converts a timestamp in [zoneId] to midnight UTC epoch millis expected by Material 3 DatePicker.
+     */
+    fun toUtcDatePickerMillis(
+        epochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val localDate = Instant.ofEpochMilli(epochMillis).atZone(zoneId).toLocalDate()
+        return localDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+
+    /**
+     * Extracts local (hourOfDay, minute) in [zoneId] from an instant timestamp.
+     */
+    fun extractLocalHourMinute(
+        epochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Pair<Int, Int> {
+        val zdt = Instant.ofEpochMilli(epochMillis).atZone(zoneId)
+        return zdt.hour to zdt.minute
+    }
+
+    /**
+     * Combines Material 3 DatePicker UTC midnight millis with a device-local time in [zoneId],
+     * returning the resolved epoch millis and canonical ISO-8601 UTC string for persistence.
+     */
+    fun combineLocalDateAndTimeToIso(
+        utcDatePickerMillis: Long,
+        hour: Int,
+        minute: Int,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Pair<Long, String> {
+        val localDate = Instant.ofEpochMilli(utcDatePickerMillis)
+            .atZone(ZoneOffset.UTC)
+            .toLocalDate()
+        val localTime = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+        val instant = ZonedDateTime.of(localDate, localTime, zoneId).toInstant()
+        return instant.toEpochMilli() to instant.toString()
+    }
+
+    /**
+     * Formats an epoch timestamp with full local date, time, and timezone abbreviation
+     * (e.g., "Thu, Dec 3, 2026 · 06:00 PM IST") without truncating critical cutoff details.
+     */
+    fun formatLocalDeadlineWithZone(
+        epochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val formatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy 'at' hh:mm a z", locale)
+        return formatter.format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
+    }
+
+    fun formatLocalDateShort(
+        epochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val formatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", locale)
+        return formatter.format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
+    }
+
+    fun formatLocalTimeWithZone(
+        epochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val formatter = DateTimeFormatter.ofPattern("hh:mm a z", locale)
+        return formatter.format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
     }
 }
 

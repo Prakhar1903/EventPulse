@@ -83,4 +83,21 @@ class DeadlineParserTest {
         )
         assertNull(result)
     }
+
+    @Test
+    fun testExtractUrl_normalizesShortlinksStripsPunctuationAndSkipsEmails() {
+        assertEquals(
+            "https://forms.gle/abc123",
+            DeadlineParser.extractUrl("Register at forms.gle/abc123. Contact hr@company.com")
+        )
+        assertEquals(
+            "https://www.atlassian.com/students",
+            DeadlineParser.extractUrl("Apply via www.atlassian.com/students, before 5 PM")
+        )
+        assertEquals(
+            "https://unstop.com/hackathons/hack2026",
+            DeadlineParser.extractUrl("Link: (https://unstop.com/hackathons/hack2026).")
+        )
+        assertNull(DeadlineParser.extractUrl("Reach out to careers@example.com or tel:+919999999999"))
+    }
 }

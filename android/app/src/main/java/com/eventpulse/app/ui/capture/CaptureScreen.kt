@@ -38,11 +38,6 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -81,7 +76,6 @@ import com.eventpulse.app.ui.components.ClashBanner
 import com.eventpulse.app.ui.components.ReportAiDialog
 import com.eventpulse.app.ui.theme.LocalDarkTheme
 import com.eventpulse.app.ui.theme.SemanticPillColors
-import com.eventpulse.app.util.DateTimeUtils
 import java.io.File
 
 enum class CaptureQuickAction {
@@ -104,10 +98,16 @@ fun CaptureScreen(
     val clipboardManager = LocalClipboardManager.current
     val uiState by viewModel.uiState.collectAsState()
     var inputText by rememberSaveable { mutableStateOf("") }
-    var showReportDialog by remember { mutableStateOf(false) }
+    var showReportDialog by rememberSaveable { mutableStateOf(false) }
     var tempCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var samplesExpanded by rememberSaveable { mutableStateOf(false) }
     val pasteFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(uiState) {
+        if (uiState is CaptureUiState.Saved) {
+            onShowSnackbar("Deadline saved & alarms scheduled")
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -457,240 +457,17 @@ fun CaptureScreen(
                         onEventClick = onClashClick
                     )
 
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            val isOfflineFallback = extracted.extractedVia == "offline_regex" || extracted.confidence < 0.75f
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "REVIEW EXTRACTED DETAILS",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.6.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (isOfflineFallback) SemanticPillColors.warningContainer(isDark)
-                                            else SemanticPillColors.safeContainer(isDark)
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = when {
-                                            isOfflineFallback -> "Offline Regex"
-                                            !state.detectedQrUrl.isNullOrBlank() -> "QR + Gemini AI"
-                                            else -> "Gemini AI"
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isOfflineFallback) SemanticPillColors.warningContent(isDark)
-                                        else SemanticPillColors.safeContent(isDark)
-                                    )
-                                }
-                            }
-
-                            if (isOfflineFallback) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(SemanticPillColors.warningContainer(isDark))
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Offline fallback used — please verify the deadline and apply link before saving.",
-                                        fontSize = 11.sp,
-                                        color = SemanticPillColors.warningContent(isDark),
-                                        lineHeight = 15.sp
-                                    )
-                                }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = extracted.title,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (extracted.organizer.isNotBlank()) {
-                                    Text(
-                                        text = extracted.organizer,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            val formattedCutoff = remember(extracted.registrationDeadlineIso) {
-                                try {
-                                    val millis = java.time.Instant.parse(extracted.registrationDeadlineIso).toEpochMilli()
-                                    DateTimeUtils.formatDeadlineDisplay(millis)
-                                } catch (_: Exception) {
-                                    DateTimeUtils.formatDiscoverDate(extracted.registrationDeadlineIso)
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(SemanticPillColors.safeContainer(isDark))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Schedule,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = SemanticPillColors.safeContent(isDark)
-                                )
-                                Text(
-                                    text = "Cutoff: $formattedCutoff",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SemanticPillColors.safeContent(isDark),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (!extracted.packageInfo.isNullOrBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(15.dp), tint = SemanticPillColors.ctcContent(isDark))
-                                    Text(
-                                        text = extracted.packageInfo,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SemanticPillColors.ctcContent(isDark)
-                                    )
-                                }
-                            }
-
-                            if (!extracted.venue.isNullOrBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(text = extracted.venue, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-
-                            if (!extracted.applyUrl.isNullOrBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Outlined.OpenInBrowser, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text(
-                                        text = extracted.applyUrl,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (!state.detectedQrUrl.isNullOrBlank()) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text(
-                                        text = "QR URL: ${state.detectedQrUrl}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            HorizontalDivider(
-                                thickness = 0.6.dp,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Button(
-                                    onClick = {
-                                        viewModel.saveEvent(extracted, state.rawSnippet)
-                                        onShowSnackbar("Deadline saved & alarms scheduled")
-                                    },
-                                    modifier = Modifier
-                                        .weight(1.15f)
-                                        .heightIn(min = 48.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                                ) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "Save & Set Alarms",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = { showReportDialog = true },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                                ) {
-                                    Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Report AI Issue",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    ReviewExtractedDetailsCard(
+                        state = state,
+                        onTitleChange = viewModel::updateReviewTitle,
+                        onOrganizerChange = viewModel::updateReviewOrganizer,
+                        onCategoryChange = viewModel::updateReviewCategory,
+                        onDeadlineChange = viewModel::updateReviewDeadline,
+                        onApplyUrlChange = viewModel::updateReviewApplyUrl,
+                        onResetToExtracted = viewModel::resetReviewDraftToExtracted,
+                        onSaveAndSetAlarms = { viewModel.saveReviewedEvent() },
+                        onReportAiIssue = { showReportDialog = true }
+                    )
 
                     if (showReportDialog) {
                         ReportAiDialog(
@@ -698,7 +475,13 @@ fun CaptureScreen(
                             rawContentSnippet = state.rawSnippet,
                             onDismiss = { showReportDialog = false },
                             onSubmit = { issue, comments ->
-                                viewModel.reportAiIssue(state.rawSnippet, issue, comments, extracted)
+                                viewModel.reportAiIssue(
+                                    rawSnippet = state.rawSnippet,
+                                    issue = issue,
+                                    comments = comments,
+                                    extracted = extracted,
+                                    editedDraft = state.draft
+                                )
                                 showReportDialog = false
                                 onShowSnackbar("AI feedback sent")
                             }
@@ -736,6 +519,12 @@ fun CaptureScreen(
                                 text = "Saved to Schedule",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = state.eventTitle,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(

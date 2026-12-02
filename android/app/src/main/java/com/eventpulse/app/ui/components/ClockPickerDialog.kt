@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 fun ClockPickerDialog(
     initialHour: Int = 12,
     initialMinute: Int = 0,
+    title: String = "Select Alarm Time",
     onDismiss: () -> Unit,
     onTimeSelected: (hour: Int, minute: Int) -> Unit
 ) {
@@ -52,7 +53,7 @@ fun ClockPickerDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Select Alarm Time")
+                Text(title)
                 IconButton(onClick = { useKeyboardInput = !useKeyboardInput }) {
                     Icon(
                         imageVector = if (useKeyboardInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
